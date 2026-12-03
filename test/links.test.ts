@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { bindCopy } from "../web/links.js";
 import { messageHtml } from "../web/history.js";
 import { readerHtml, shellHtml } from "../web/reader.js";
-import { asPageElement, fakePage } from "./support/fake-dom";
+import { asPageElement, fakePage, markup, settle } from "./support/fake-dom";
+import { copyKey, fileKey } from "./support/page-keys";
 
 const sgr = (params: string) => `\x1b[${params}m`;
 const CYAN = sgr("38;2;0;255;255");
@@ -10,9 +11,6 @@ const ORANGE = sgr("38;2;255;102;0");
 const RESET = sgr("0");
 
 const link = (url: string, text = url) => `<a class="a-link" href="${url}" target="_blank" rel="noopener noreferrer">${text}</a>`;
-const copyKey = (path: string) => `<button class="copy-key" type="button" data-copy="${path}" aria-label="Copy ${path}">copy</button>`;
-const fileKey = (path: string) =>
-  `<button class="file-key" type="button" data-file="${path}" aria-haspopup="dialog" aria-label="File ${path}"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>file</button>`;
 const filePath = (path: string) => `<span class="path" data-copy="${path}" data-file="${path}" role="button" tabindex="0" aria-haspopup="dialog" aria-label="File ${path}">${path}</span>`;
 const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].map(([, href]) => href);
 
@@ -62,7 +60,7 @@ describe("links in the Reader", () => {
   });
 
   test("an address in a code chip stays text, never a link; Atomic's orange link text is linked inside its own span", () => {
-    expect(readerHtml(` Run ${CYAN}curl https://example.com/x${RESET} now`)).toBe(`<p class="p">Run <span class="a-code">curl https://example.com/x</span> now</p>`);
+    expect(markup(readerHtml(` Run ${CYAN}curl https://example.com/x${RESET} now`))).toBe(markup(`<p class="p">Run <span class="a-code">curl https://example.com/x</span> now</p>`));
     expect(readerHtml(` Open ${ORANGE}https://example.com/pr/37${RESET}.`)).toBe(
       `<p class="p">Open <span class="a-accent">${link("https://example.com/pr/37")}</span>.</p>`,
     );
@@ -81,7 +79,7 @@ describe("links in the Reader", () => {
     const html = readerHtml(` Done.${footer}`);
     expect(html).toContain("• ~/work/app (main)</div>");
     expect(html).not.toContain("copy-key");
-    expect(shellHtml("you@laptop:~/proj$ curl https://example.com/")).toBe(`<div class="line">you@laptop:~/proj$ curl https://example.com/</div>`);
+    expect(markup(shellHtml("you@laptop:~/proj$ curl https://example.com/"))).toBe(markup(`<div class="line">you@laptop:~/proj$ curl https://example.com/</div>`));
   });
 });
 
@@ -96,7 +94,7 @@ describe("laptop paths", () => {
     expect(readerHtml(` Edited ${CYAN}/home/you/proj/app.js${RESET} today`)).toBe(
       `<p class="p">Edited <span class="a-code">/home/you/proj/app.js</span>${copyKey("/home/you/proj/app.js")}${fileKey("/home/you/proj/app.js")} today</p>`,
     );
-    expect(readerHtml(" At https://example.com/home/you/x now")).toBe(`<p class="p">At ${link("https://example.com/home/you/x")} now</p>`);
+    expect(markup(readerHtml(" At https://example.com/home/you/x now"))).toBe(markup(`<p class="p">At ${link("https://example.com/home/you/x")} now</p>`));
     expect(readerHtml(" and/or ./tmp/x a/home/b")).not.toContain("copy");
   });
 
@@ -160,8 +158,6 @@ describe("copying a path", () => {
     });
     return { root, written, said, failNext: () => (fail = true) };
   };
-  const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
   test("tapping a copy key copies its path and says so", async () => {
     const { root, written, said } = page();
     root.querySelector(".copy-key")!.dispatch("click");

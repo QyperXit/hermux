@@ -2,24 +2,16 @@ import { describe, expect, test } from "bun:test";
 import { latestLine, readLook } from "../server/latest-line";
 import { answerKeys } from "../web/agent-question.js";
 import { errorMessage } from "../web/api.js";
-import { createAttachment } from "../web/attach.js";
-import { composerHtml } from "../web/composer.js";
-import { drawTerminalControls } from "../web/controls.js";
-import { memoryStorage } from "../web/home.js";
-import { createKeyBar } from "../web/key-bar.js";
-import { attachPausedCard } from "../web/paused-card.js";
-import { attachQuestionCard } from "../web/question-card.js";
 import { readerParts } from "../web/reader.js";
 import { readScreen } from "../web/screen.js";
-import { stripHtml } from "../web/subagent-strip.js";
 import { mayHidePaused, pausedHelpers, promptCovered, promptState, stepToTask, taskRows, waitingSubagent } from "../web/subagents.js";
 import * as A from "./support/atomic-01026";
 import * as A10 from "./support/atomic-01010";
 import * as A100 from "./support/atomic-0100";
 import * as Q from "./support/atomic-0990-question";
+import { controlsScreen } from "./support/controls";
 import { declarations } from "./support/css";
-import { asPageElement, fakePage } from "./support/fake-dom";
-import { fakeClock } from "./support/key-bar";
+import { markup } from "./support/fake-dom";
 
 const questionOf = (text: string) => readScreen(text).question;
 const optionsOf = (text: string) => questionOf(text)?.options.map(({ number, label, description }) => `${number} ${label}${description ? ` | ${description}` : ""}`);
@@ -38,7 +30,7 @@ describe("a paused helper after `atomic -c` on Atomic 0.10.26", () => {
     expect(pausedHelpers(screen)).toEqual({ names: ["scribe"] });
     expect(readLook(A.RESTARTED_TASKS_SCREEN).paused).toEqual({ names: ["scribe"] });
     expect(stepToTask(screen, { name: "scribe", row: 0 })).toEqual({ keys: ["enter"], then: { sent: "enter" } });
-    expect(readerParts(A.RESTARTED_TASKS_SCREEN).join("")).toContain('<button class="task-open is-cursor" type="button" data-task="0" data-task-name="scribe">');
+    expect(markup(readerParts(A.RESTARTED_TASKS_SCREEN).join(""))).toContain(markup(A10.SCRIBE_TASK_KEY));
   });
 
   test("every other guard holds: a busy footer, no prompt on screen, a waiting helper or a question keep it Working", () => {
@@ -87,30 +79,13 @@ describe("a panel in the prompt box's place on Atomic 0.10.26", () => {
   });
 });
 
-function controlsScreen() {
-  const { root } = fakePage(`${stripHtml()}<div class="output" tabindex="0"></div><div class="controls">${composerHtml()}<p class="notice"></p></div>`);
-  const page = asPageElement(root);
-  const keyBar = createKeyBar({ storage: memoryStorage(), timers: fakeClock().timers });
-  keyBar.attach(page, { sendKey: () => {}, sendText: () => {}, announce: () => {} });
-  const attachment = createAttachment({
-    client: { isSample: false, uploadImage: async () => ({ path: "", name: "", size: 0 }) } as unknown as Parameters<typeof createAttachment>[0]["client"],
-    previews: { create: () => "blob:x", revoke: () => {} },
-    prepare: async (file) => ({ blob: file, name: file.name }),
-  });
-  attachment.attach(page);
-  attachQuestionCard(page, async () => {});
-  attachPausedCard(page, async () => {});
-  const terminal = (status: string, kind = "atomic") => ({ pane_id: "w8:p1", kind, status, cwd: "/home/you/pier", title: null, tab: { id: "w8:t1", label: "pier", number: 1 }, workspace: { id: "w8", label: "pier" } });
-  const draw = (status: string, screen: string, kind?: string) => drawTerminalControls(page, { terminal: terminal(status, kind), sending: false, screen: readScreen(screen) }, { keyBar, attachment });
-  const shown = (selector: string) => root.querySelector(selector)!.shown;
-  return { root, draw, shown };
-}
+const pier = (status: string, kind = "atomic") => ({ pane_id: "w8:p1", kind, status, cwd: "/home/you/pier", title: null, tab: { id: "w8:t1", label: "pier", number: 1 }, workspace: { id: "w8", label: "pier" } });
 
 describe("no prompt on screen: the message box hides and says why", () => {
   const LINE = "Atomic's prompt isn't on screen: a panel is open in its place, and a message would go into it. Esc on the key row closes the panel.";
 
   test("with /usage open the box, / and the clip hide, and a quiet line names Esc", () => {
-    const { root, draw, shown } = controlsScreen();
+    const { root, draw, shown } = controlsScreen({ terminal: pier });
     draw("done", A.USAGE_SCREEN);
     expect([shown(".composer"), shown(".prompt-note"), shown(".blocked-note")]).toEqual([false, true, false]);
     expect(root.querySelector(".prompt-note")!.textContent).toBe(LINE);
@@ -127,7 +102,7 @@ describe("no prompt on screen: the message box hides and says why", () => {
   });
 
   test("nowhere else: the prompt on screen, a draft with completions, a shell, a question's typing field", () => {
-    const { draw, shown } = controlsScreen();
+    const { draw, shown } = controlsScreen({ terminal: pier });
     for (const screen of [A.USAGE_CLOSED_SCREEN, A.COMMAND_TYPED_SCREEN, A.RESTARTED_PAUSED_SCREEN, A10.PAUSED_MAIN_SCREEN]) {
       draw("done", screen);
       expect([shown(".composer"), shown(".prompt-note")]).toEqual([true, false]);

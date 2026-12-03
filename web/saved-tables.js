@@ -6,6 +6,7 @@ import { MAX_ANCHOR_CHARS, MAX_ANCHORS } from "./pipe-table.js";
  * @typedef {{ setTimeout: (run: () => void, ms: number) => number, clearTimeout: (id: number) => void }} Timeouts
  */
 
+// Atomic saves a message when it ends, so the store is asked once the screen stays still this long.
 const SETTLE_MS = 1500;
 const MAX_TABLES = 20;
 /** @type {PipeTable[]} */
@@ -14,19 +15,6 @@ const NONE = [];
 /** @param {PipeTable} table */
 const tableKey = (table) => JSON.stringify(table);
 
-// The saved copies of an Agent's live box tables. It asks at once for the
-// screen a Terminal opens on, and after that only once the Live screen has
-// stayed the same for SETTLE_MS, since Atomic saves a message when it ends. An
-// anchor asked about is asked about again only after the screen has changed,
-// and only while a drawn table still has no saved reading.
-//   open(paneId, kind)    this Terminal is open, as an "agent" or a "shell"
-//   live(text, anchors, read)  its Live screen shows `text`, these anchors of
-//                         drawn tables no saved table reads yet, and the saved
-//                         tables its drawn tables are read from
-//   tables()              the saved tables found so far, newest first (the
-//                         laptop answers newest first), keeping any a drawn
-//                         table reads; a new array when more are found
-//   leave()               the screen is left; an answer on its way is dropped
 /**
  * @param {{ client: Pick<Client, "readSavedTables">, timers: Timeouts, onFound: () => void }} options
  */
@@ -119,15 +107,16 @@ export function createSavedTables({ client, timers, onFound }) {
     },
 
     /**
-     * @param {string} text
-     * @param {string[]} anchors
-     * @param {PipeTable[]} [read]
+     * @param {string} text the Live screen
+     * @param {string[]} anchors anchors of drawn tables no saved table reads yet
+     * @param {PipeTable[]} [read] the saved tables the drawn tables are read from
      */
     live(text, anchors, read = []) {
       shown = { text, anchors, read };
       schedule();
     },
 
+    /** The saved tables found so far, newest first; a new array when more are found. */
     tables: () => found,
     leave,
   };

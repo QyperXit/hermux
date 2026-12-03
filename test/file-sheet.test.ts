@@ -6,14 +6,12 @@ import { MAX_FILE_BYTES } from "../web/file-rules.js";
 import { bindFile } from "../web/links.js";
 import { readerHtml } from "../web/reader.js";
 import { cssRules, declarations } from "./support/css";
-import { FakeDocument, FakeEvent, asPageElement, type FakeElement } from "./support/fake-dom";
+import { FakeDocument, FakeEvent, asPageElement, settle, type FakeElement } from "./support/fake-dom";
 
 const PDF = "/tmp/hermux/invoice-november.pdf";
 const ZIP = "/tmp/hermux/photos-backup.zip";
 const BOXED = "/tmp/hermux/boxed.pdf";
 const MINUTE = 60_000;
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 class Pending<T> {
   settle!: (answer: T | Error) => void;
   promise: Promise<T>;

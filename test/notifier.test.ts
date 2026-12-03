@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { createHerdr } from "../server/herdr";
-import { DEBOUNCE_MS, createNotifier, notificationFor, plainText } from "../server/notifier";
+import { DEBOUNCE_MS, createNotifier, notificationFor, notificationText } from "../server/notifier";
 import type { Payload } from "../server/push";
 import { createRoster } from "../server/roster";
 import type { Terminal } from "../server/terminals";
@@ -10,11 +10,9 @@ import { plainText as uncoloured } from "../web/screen.js";
 import { ASK_SCREEN } from "./support/atomic-0990-question";
 import { FOOTER } from "./support/screens";
 
-const fakes: ReturnType<typeof makeFakeHerdr>[] = [];
 const notifiers: ReturnType<typeof createNotifier>[] = [];
 afterAll(() => {
   notifiers.splice(0).forEach((notifier) => notifier.stop());
-  fakes.splice(0).forEach((fake) => fake.dispose());
 });
 
 const WEATHER = "w8:p1";
@@ -53,7 +51,6 @@ const SETTLE_MS = 600;
 async function setup({ subscribers = true, config = {}, debounceMs = 40 }: { subscribers?: boolean; config?: Partial<FakeConfig>; debounceMs?: number } = {}) {
   const state: FakeConfig = { agents: AGENTS.map((entry) => ({ ...entry })), shells: SHELLS, tabs: TABS, outputs: OUTPUTS, ...config };
   const fake = makeFakeHerdr(state);
-  fakes.push(fake);
   const real = createHerdr(fake.bin);
   let listed = () => {};
   const seeded = new Promise<void>((resolve) => (listed = resolve));
@@ -419,8 +416,8 @@ describe("the notification's words", () => {
     expect(hostile.title).not.toContain("&lt;");
   });
 
-  test("plainText collapses whitespace and trims", () => {
-    expect(plainText("  a \n\n b\t\tc  ", 50)).toBe("a b c");
-    expect(plainText("x".repeat(10), 5)).toBe("xxxx…");
+  test("notificationText collapses whitespace and trims", () => {
+    expect(notificationText("  a \n\n b\t\tc  ", 50)).toBe("a b c");
+    expect(notificationText("x".repeat(10), 5)).toBe("xxxx…");
   });
 });

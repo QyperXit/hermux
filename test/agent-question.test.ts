@@ -3,6 +3,7 @@ import { answerKeys, answerTap, keysIfStillAsked, takesTypedAnswer } from "../we
 import { readerParts } from "../web/reader.js";
 import { readScreen } from "../web/screen.js";
 import { declarations } from "./support/css";
+import { markup } from "./support/fake-dom";
 import * as Atomic0990 from "./support/atomic-0990";
 import * as Q from "./support/atomic-0990-question";
 
@@ -155,7 +156,7 @@ const questionPart = (text: string) => readerParts(text).find((part) => part.sta
 describe("the question on the Live screen", () => {
   test("its header small, its question large, each option a numbered row to tap, the typing rows quieter", () => {
     const html = questionPart(Q.ASK_FIVE_SCREEN);
-    expect(html).toContain(`<p class="ask-title"><span>Fence</span></p><p class="ask-text">Which paint should the fence get?</p>`);
+    expect(markup(html)).toContain(markup(`<p class="ask-title"><span>Fence</span></p><p class="ask-text">Which paint should the fence get?</p>`));
     expect(answerRows(html)).toEqual([
       { cls: "ask-opt is-cursor", number: "1", text: "|1|Green|A fresh coat of garden green; needs two tins and a dry weekend.|" },
       { cls: "ask-opt", number: "2", text: "|2|Brown|Keep the old brown; one tin, done in an afternoon.|" },
@@ -180,15 +181,15 @@ describe("the question on the Live screen", () => {
       ["ask-opt", "|4|Submit|"],
       ["ask-opt is-quiet", "|5|Chat about this|"],
     ]);
-    expect(questionPart(Q.MULTI_SCREEN)).toContain(`<span class="ask-tick" aria-hidden="true"></span><span class="visually-hidden">not ticked, </span><span class="ask-label">Olives</span>`);
+    expect(markup(questionPart(Q.MULTI_SCREEN))).toContain(markup(`<span class="ask-tick" aria-hidden="true"></span><span class="visually-hidden">not ticked, </span><span class="ask-label">Olives</span>`));
   });
 
   test("a questionnaire says which question of how many, marks an answer it has, and shows its Review", () => {
-    expect(questionPart(Q.TABS_REVISITED_SCREEN)).toContain(`<p class="ask-title"><span>Roof</span><span class="ask-step">Question 2 of 3</span></p>`);
-    expect(questionPart(Q.TABS_REVISITED_SCREEN)).toContain(`<span class="ask-label">Pitched</span><span class="ask-answered" aria-hidden="true">✔</span>`);
+    expect(markup(questionPart(Q.TABS_REVISITED_SCREEN))).toContain(markup(`<p class="ask-title"><span>Roof</span><span class="ask-step">Question 2 of 3</span></p>`));
+    expect(markup(questionPart(Q.TABS_REVISITED_SCREEN))).toContain(markup(`<span class="ask-label">Pitched</span><span class="ask-answered" aria-hidden="true">✔</span>`));
     const review = questionPart(Q.REVIEW_SCREEN);
-    expect(review).toContain(`<p class="ask-title"><span>Review</span></p><p class="ask-lead">Review your answers</p><p class="ask-lead">● Size</p>`);
-    expect(review).toContain(`<p class="ask-text">Ready to submit your answers?</p>`);
+    expect(markup(review)).toContain(markup(`<p class="ask-title"><span>Review</span></p><p class="ask-lead">Review your answers</p><p class="ask-lead">● Size</p>`));
+    expect(markup(review)).toContain(markup(`<p class="ask-text">Ready to submit your answers?</p>`));
   });
 
   test("long text is one paragraph that wraps on the phone, never a box that scrolls sideways", () => {
@@ -217,7 +218,7 @@ describe("the question on the Live screen", () => {
     const html = questionPart(Q.TRUST_SCREEN);
     expect(html).toStartWith(`<section class="ask" aria-label="Atomic is asking"><p class="ask-text">Trust project folder?</p>`);
     expect(answerRows(html).map(({ number, text }) => `${number}${text}`)).toEqual(["1|1|Trust|", "2|2|Trust parent folder (~/projects)|", "3|3|Trust (this session only)|", "4|4|Do not trust|", "5|5|Do not trust (this session only)|"]);
-    expect(readerParts(Q.TRUST_SCREEN).at(-1)).toBe(`<div class="line is-chrome">anthropic/claude-opus-5-5  medium • ~/projects/yard · ? keys</div>`);
+    expect(markup(readerParts(Q.TRUST_SCREEN).at(-1)!)).toBe(markup(`<div class="line is-chrome">anthropic/claude-opus-5-5  medium • ~/projects/yard · ? keys</div>`));
   });
 });
 

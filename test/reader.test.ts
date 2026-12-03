@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { readerHtml, readerParts, shellHtml } from "../web/reader.js";
 import { cssRules, declarations } from "./support/css";
+import { markup } from "./support/fake-dom";
 import * as Atomic0990 from "./support/atomic-0990";
 
 const ESC = "\x1b";
@@ -17,13 +18,13 @@ describe("colours, styles and escaping", () => {
       `<p class="p">See <span class="a-code">app.js</span> and <span class="a-accent">PR #37</span>.</p>`,
     );
     for (const grey of [240, 242, 245]) {
-      expect(readerHtml(`${sgr(`38;5;${grey}`)}Thinking level: medium${RESET}`)).toBe(`<p class="p"><span class="a-soft">Thinking level: medium</span></p>`);
+      expect(markup(readerHtml(`${sgr(`38;5;${grey}`)}Thinking level: medium${RESET}`))).toBe(markup(`<p class="p"><span class="a-soft">Thinking level: medium</span></p>`));
     }
   });
 
   test("any other colour is ink, so Atomic's orange headings and greys outside 240-245 get no class", () => {
     for (const colour of ["38;2;255;170;0", "38;2;255;255;0", "38;5;8", "38;5;239", "38;5;246", "31", "91", "38;2;0;255;254"]) {
-      expect(readerHtml(`${sgr(colour)}Next step${RESET}`)).toBe(`<p class="p">Next step</p>`);
+      expect(markup(readerHtml(`${sgr(colour)}Next step${RESET}`))).toBe(markup(`<p class="p">Next step</p>`));
     }
   });
 
@@ -34,7 +35,7 @@ describe("colours, styles and escaping", () => {
     expect(readerHtml(`${sgr("1;3;38;2;0;255;255")}both${sgr("39")}plain${sgr("")}x`)).toBe(
       `<p class="p"><span class="a-b a-i a-code">both</span><span class="a-b a-i">plain</span>x</p>`,
     );
-    expect(readerHtml(`${sgr("38:2::0:255:255")}colon form${RESET}`)).toBe(`<p class="p"><span class="a-code">colon form</span></p>`);
+    expect(markup(readerHtml(`${sgr("38:2::0:255:255")}colon form${RESET}`))).toBe(markup(`<p class="p"><span class="a-code">colon form</span></p>`));
   });
 
   test("rows shaded 30,46,30 are a message band and 45,45,48 a mono tool band; a shade mid-row is not a band", () => {
@@ -47,7 +48,7 @@ describe("colours, styles and escaping", () => {
   });
 
   test("control characters other than tab and newline never reach the page", () => {
-    expect(readerHtml("bell\x07 and\x01 del\x7f gone\ttab kept")).toBe(`<p class="p">bell and del gone\ttab kept</p>`);
+    expect(markup(readerHtml("bell\x07 and\x01 del\x7f gone\ttab kept"))).toBe(markup(`<p class="p">bell and del gone\ttab kept</p>`));
   });
 
   test("text with <, &, quotes and escape fragments renders as text, never markup", () => {
@@ -73,7 +74,7 @@ describe("colours, styles and escaping", () => {
 
 describe("paragraphs, lists, blocks and the screen's own marks", () => {
   test("plain text (the server's fallback) renders as ink paragraphs with no classes", () => {
-    expect(readerHtml(" Hello <world> & you.\n\n - one")).toBe(`<p class="p">Hello &lt;world&gt; &amp; you.</p><div class="gap"></div><p class="p li">- one</p>`);
+    expect(markup(readerHtml(" Hello <world> & you.\n\n - one"))).toBe(markup(`<p class="p">Hello &lt;world&gt; &amp; you.</p><div class="gap"></div><p class="p li">- one</p>`));
   });
 
   test("Atomic's wraps join into one paragraph by the latest-line rule; short lines and sentence ends don't", () => {
@@ -150,18 +151,18 @@ describe("paragraphs, lists, blocks and the screen's own marks", () => {
     const html = readerHtml(
       [pad(" It is one setup by Matt, then automatic forever. For today, the command", "│"), pad(" fixes it.", "┃"), pad("", "│"), pad(" Next.", "│")].join("\n"),
     );
-    expect(html).toBe(`<p class="p">It is one setup by Matt, then automatic forever. For today, the command fixes it.</p><div class="gap"></div><p class="p">Next.</p>`);
+    expect(markup(html)).toBe(markup(`<p class="p">It is one setup by Matt, then automatic forever. For today, the command fixes it.</p><div class="gap"></div><p class="p">Next.</p>`));
   });
 
   test("Atomic's jump hint is dropped, drawn over the end of a row or alone on a row, where it leaves a gap, not a paragraph", () => {
-    expect(readerHtml(` ### What I checked           ${TOOL} ↓ Jump to latest message · ctrl+end ${RESET}     \n Next.`)).toBe(`<p class="p">### What I checked</p><p class="p">Next.</p>`);
-    expect(readerHtml(" Done.\n↓ Jump to latest message · ctrl+end\n Next.")).toBe(`<p class="p">Done.</p><div class="gap"></div><p class="p">Next.</p>`);
+    expect(markup(readerHtml(` ### What I checked           ${TOOL} ↓ Jump to latest message · ctrl+end ${RESET}     \n Next.`))).toBe(markup(`<p class="p">### What I checked</p><p class="p">Next.</p>`));
+    expect(markup(readerHtml(" Done.\n↓ Jump to latest message · ctrl+end\n Next."))).toBe(markup(`<p class="p">Done.</p><div class="gap"></div><p class="p">Next.</p>`));
   });
 
   test("Atomic 0.9.90's scroll pill is dropped the same way, as 'jump to bottom' or 'N new messages'", () => {
     for (const pill of ["↓ jump to bottom · ctrl+end", "↓ 3 new messages · ctrl+end"]) {
-      expect(readerHtml(` ### What I checked           ${TOOL} ${pill} ${RESET}     \n Next.`)).toBe(`<p class="p">### What I checked</p><p class="p">Next.</p>`);
-      expect(readerHtml(` Done.\n${" ".repeat(60)}${TOOL} ${pill} ${RESET}\n Next.`)).toBe(`<p class="p">Done.</p><div class="gap"></div><p class="p">Next.</p>`);
+      expect(markup(readerHtml(` ### What I checked           ${TOOL} ${pill} ${RESET}     \n Next.`))).toBe(markup(`<p class="p">### What I checked</p><p class="p">Next.</p>`));
+      expect(markup(readerHtml(` Done.\n${" ".repeat(60)}${TOOL} ${pill} ${RESET}\n Next.`))).toBe(markup(`<p class="p">Done.</p><div class="gap"></div><p class="p">Next.</p>`));
     }
   });
 
@@ -415,12 +416,12 @@ describe("Atomic 0.9.90's own rows on the Live screen", () => {
     ]) {
       const parts = tail(text, 7);
       expect(parts[0]).not.toContain("is-chrome");
-      expect(parts[1]).toBe(`<div class="line is-chrome" style="padding-left:1ch">${turn}</div>`);
+      expect(markup(parts[1])).toBe(markup(`<div class="line is-chrome" style="padding-left:1ch">${turn}</div>`));
       expect(parts[2]).toMatch(/^<div class="line is-chrome" style="padding-left:\d+ch">↑.*\(auto\)<\/div>$/);
       expect(parts.slice(3, 6)).toEqual([`<hr class="output-rule is-chrome">`, `<div class="line is-chrome">❯</div>`, `<hr class="output-rule is-chrome">`]);
       expect(parts[6]).toMatch(/^<div class="line is-chrome">.*· \? keys<\/div>$/);
     }
-    expect(tail(Atomic0990.IDLE_NAMED_SCREEN, 8)[0]).toBe(`<p class="p li">- Connect the rest of the wind page: charts, then filters.</p>`);
+    expect(markup(tail(Atomic0990.IDLE_NAMED_SCREEN, 8)[0])).toBe(markup(`<p class="p li">- Connect the rest of the wind page: charts, then filters.</p>`));
   });
 
   test("scrolled up, the pill is no paragraph: the agent's last words, a gap, then Atomic's rows dimmed", () => {

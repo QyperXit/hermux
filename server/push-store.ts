@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { generateVAPIDKeys } from "web-push";
 import { isRecord } from "./herdr";
 
-export type Vapid = { publicKey: string; privateKey: string };
+type Vapid = { publicKey: string; privateKey: string };
 export type Subscription = { endpoint: string; keys: { p256dh: string; auth: string } };
 
 const MAX_ENDPOINT = 2_048;

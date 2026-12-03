@@ -1,12 +1,11 @@
 import type { FileHandle } from "node:fs/promises";
 import { basename } from "node:path";
 import { MAX_FILE_BYTES } from "../web/file-rules.js";
-import { HerdrError } from "./herdr";
+import { HerdrError, tooBig } from "./herdr";
 import { createLaptopPaths, type LaptopRoots } from "./laptop-paths";
-import { PICTURE_TYPES } from "./pictures";
-import { detectImage } from "./uploads";
+import { CHUNK_BYTES, PICTURE_TYPES } from "./pictures";
+import { ascii, detectImage } from "./uploads";
 
-const CHUNK_BYTES = 1024 * 1024;
 const HEAD_BYTES = 64;
 const PDF_MAGIC = "%PDF-";
 const UNTYPED = "application/octet-stream";
@@ -14,12 +13,11 @@ const UNTYPED = "application/octet-stream";
 const notAbsolute = () => new HerdrError("bad_request", "Give the file's absolute path.");
 const notAllowed = () => new HerdrError("path_not_allowed", "Only files in your home folder or /tmp, outside hidden folders, can be sent.");
 const notFound = () => new HerdrError("file_not_found", "There is no file at that path.");
-const tooBig = () => new HerdrError("payload_too_large", `That file is over ${MAX_FILE_BYTES / (1024 * 1024)} MB.`);
 
 export type FileInfo = { name: string; size: number; modified: number; kind: string };
 
 function typeOf(head: Uint8Array) {
-  if (String.fromCharCode(...head.subarray(0, PDF_MAGIC.length)) === PDF_MAGIC) return "application/pdf";
+  if (ascii(head, 0, PDF_MAGIC.length) === PDF_MAGIC) return "application/pdf";
   const picture = detectImage(head);
   return picture && PICTURE_TYPES.has(picture.type) ? picture.type : UNTYPED;
 }
@@ -70,7 +68,7 @@ export function createFiles(roots: LaptopRoots = {}) {
       const { path, real } = await paths.locate(given);
       const { file, size } = await paths.openFile(real);
       try {
-        if (size > MAX_FILE_BYTES) throw tooBig();
+        if (size > MAX_FILE_BYTES) throw tooBig("file", MAX_FILE_BYTES);
         const bytes = await readWhole(file, size);
         return { name: basename(path), type: typeOf(bytes.subarray(0, HEAD_BYTES)), bytes };
       } finally {

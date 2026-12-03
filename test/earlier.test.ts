@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { HistoryPage, Message } from "../server/history";
 import { createEarlier } from "../web/earlier.js";
+import { settle } from "./support/fake-dom";
 
 type EarlierScreen = Parameters<ReturnType<typeof createEarlier>["open"]>[2];
 
@@ -122,8 +123,6 @@ function client() {
     asked: () => requests.map(({ paneId, query }) => ({ paneId, ...query })),
   };
 }
-
-const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 const message = (seq: number, text = `message ${seq}`): Message => ({ seq, role: "assistant", blocks: [{ kind: "text", text }] });
 const range = (first: number, last: number) => Array.from({ length: last - first + 1 }, (_, n) => first + n);

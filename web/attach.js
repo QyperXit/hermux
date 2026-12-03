@@ -1,17 +1,14 @@
 import { describeError, errorMessage } from "./api.js";
+import { BROWSER_PREVIEWS } from "./dialog.js";
 import { find, need } from "./dom.js";
 import { prepareImage } from "./downscale.js";
-import { escapeHtml, icon } from "./html.js";
+import { MAX_UPLOAD_BYTES } from "./file-rules.js";
+import { escapeHtml, formatSize, icon } from "./html.js";
 import { createPopover } from "./popover.js";
 
 /**
  * @typedef {import("./types.js").Client} Client
- */
-
-/**
- * @typedef {object} Previews
- * @property {(blob: Blob) => string | null} create a thumbnail address for a picked image
- * @property {(url: string) => void} revoke
+ * @typedef {import("./dialog.js").Previews} Previews
  */
 
 /**
@@ -30,21 +27,7 @@ import { createPopover } from "./popover.js";
 
 /** @typedef {Omit<Picture, "chip">} Unplaced a picture that has no chip in the row yet */
 
-const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 const MAX_PICTURES = 10;
-
-/** @type {Previews} */
-const BROWSER_PREVIEWS = {
-  create: (blob) => URL.createObjectURL(blob),
-  revoke: (url) => URL.revokeObjectURL(url),
-};
-
-/** @param {number} bytes */
-export function formatSize(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${Math.floor(bytes / 1024)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-}
 
 /** @param {Unplaced} picture */
 function chipTextHtml({ name, upload }) {
@@ -177,11 +160,7 @@ export function createAttachment({ client, previews = BROWSER_PREVIEWS, prepare 
   const menu = createPopover({ page, buttonSelector: ".attach", popoverSelector: ".clip-menu", first: (popover) => need(popover, ".clip-item") });
 
   return {
-    // A newly drawn Terminal screen (`drawn` holds its composer): the
-    // attach button opens the clip menu, whose rows open the phone's camera
-    // or its pictures, and each picked image becomes a chip. The demo's chips
-    // are made up, and nothing is uploaded for them.
-    /** @param {HTMLElement} drawn */
+    /** @param {HTMLElement} drawn a newly drawn Terminal screen holding its composer */
     attach(drawn) {
       for (const picture of [...pictures]) drop(picture);
       leftOut = 0;

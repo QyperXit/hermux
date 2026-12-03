@@ -1,6 +1,6 @@
 import { escapeHtml, icon } from "./html.js";
 import { calmLine, describe, olderKeyLabel } from "./home.js";
-import { STATE_WORDS, describeTerminal, lineErrorHtml, terminalName, terminalOfAgent } from "./terminals.js";
+import { STATE_WORDS, describeTerminal, lineErrorHtml, quietLineHtml, terminalName, terminalOfAgent } from "./terminals.js";
 import { terminalHref } from "./routes.js";
 
 /**
@@ -44,9 +44,9 @@ export function rowHtml(agent, { lamp = agent.agent_status, line = "", inbox = f
 const tagHtml = (name, paneId) => `<small class="row-tag" title="${escapeHtml(paneId)}">${escapeHtml(name)}</small>`;
 
 /** @param {string | null | undefined} text */
-export const inboxLine = (text) => (text ? `<span class="row-line">${escapeHtml(text)}</span>` : "");
+const inboxLine = (text) => (text ? `<span class="row-line">${escapeHtml(text)}</span>` : "");
 /** @param {{ latest_line?: string | null }} agent */
-export const latestLineHtml = (agent) => (agent.latest_line ? `<span class="row-tick">${escapeHtml(agent.latest_line)}</span>` : "");
+const latestLineHtml = (agent) => (agent.latest_line ? `<span class="row-tick">${escapeHtml(agent.latest_line)}</span>` : "");
 
 /**
  * @param {string} title
@@ -90,12 +90,12 @@ export function homeBodyHtml(home) {
 
 /** @param {Agent} agent */
 export const allRowHtml = (agent) =>
-  rowHtml(agent, { line: latestLineHtml(agent) || lineErrorHtml(agent) || `<span class="row-meta">${escapeHtml(STATE_WORDS[agent.agent_status] ?? agent.agent_status)}</span>` });
+  rowHtml(agent, { line: latestLineHtml(agent) || lineErrorHtml(agent) || quietLineHtml(STATE_WORDS[agent.agent_status] ?? agent.agent_status) });
 
 /** @param {Terminal} terminal */
 export function shellRowHtml(terminal) {
   const { folder } = describeTerminal(terminal);
-  const line = terminal.latest_line ? `<span class="row-tick">${escapeHtml(terminal.latest_line)}</span>` : lineErrorHtml(terminal) || `<span class="row-meta">Shell</span>`;
+  const line = latestLineHtml(terminal) || lineErrorHtml(terminal) || quietLineHtml("Shell");
   return `
     <a class="row row-shell" href="${terminalHref(terminal.pane_id)}">
       ${icon("i-shell", "shell-glyph")}

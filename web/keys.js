@@ -78,9 +78,7 @@ const PICKER_KEYS = PICKER_GROUPS.flatMap(({ keys }) => keys);
  * @returns {PickedKey}
  */
 export function pickedKey({ ctrl = false, alt = false, shift = false, base }) {
-  const picked = pickedName({ ctrl, alt, shift, base });
-  if (picked.key !== undefined && !isAllowedKey(picked.key)) return { error: "Pick a key." };
-  return picked;
+  return pickedName({ ctrl, alt, shift, base });
 }
 
 /**

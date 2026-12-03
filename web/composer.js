@@ -28,16 +28,12 @@ export const composerHtml = () => `
       <p class="blocked-note" hidden><span class="lamp" data-status="blocked" aria-hidden="true"></span><span>Waiting for your answer. Read the question above, then pick with the keys.</span></p>
       <p class="prompt-note" hidden>Atomic's prompt isn't on screen: a panel is open in its place, and a message would go into it. Esc on the key row closes the panel.</p>`;
 
-// The message box never answers a question by accident: hidden while a
-// question is on the screen (`asked`) or the agent is blocked, unless
-// `answering`: the question's own typing field is open, and the box, without
-// attach and "/", types into it. A waiting subagent's card (`card`) leaves
-// the main prompt free, so the box stays. While a panel covers Atomic's
-// prompt (`covered`) the box hides and a line says why. `target` is whoever
-// is on screen.
 /**
  * @param {HTMLElement} screen the Terminal screen holding the composer
  * @param {{ target: string, sending: boolean, blocked: boolean, asked?: boolean, answering?: boolean, card?: boolean, covered?: boolean }} state
+ *   `target`: whoever is on screen. `asked`: a question is on screen. `answering`: the
+ *   question's own typing field is open, so the box types into it. `card`: a waiting
+ *   subagent's card leaves the main prompt free. `covered`: a panel covers Atomic's prompt.
  * @returns {boolean} whether "/" and attach are hidden: the box is hidden, or it types into a question
  */
 export function drawComposer(screen, { target, sending, blocked, asked = false, answering = false, card = false, covered = false }) {

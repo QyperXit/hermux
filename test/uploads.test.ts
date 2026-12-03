@@ -1,15 +1,15 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, lutimesSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, lutimesSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { KEEP_MS, MAX_UPLOAD_BYTES, SWEEP_EVERY_MS, createUploads } from "../server/uploads";
-import { NOT_IMAGES, image, type Bytes, makeUploads, removeUploadFolders } from "./support/uploads";
+import { MAX_UPLOAD_BYTES } from "../web/file-rules.js";
+import { KEEP_MS, SWEEP_EVERY_MS, createUploads } from "../server/uploads";
+import { errorCode } from "./support/http";
+import { NOT_IMAGES, image, mode, type Bytes, makeUploads, removeUploadFolders } from "./support/uploads";
 
 afterAll(removeUploadFolders);
 
 const ROOT = resolve(import.meta.dir, "..");
-const mode = (path: string) => statSync(path).mode & 0o777;
 const NAME = /^\d{8}T\d{6}Z-[0-9a-f]{16}\.(png|jpg|webp|gif|heic)$/;
-const errorCode = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code;
 
 describe("who may upload", () => {
   test("403 without the login or with another one, and nothing is saved", async () => {

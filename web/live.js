@@ -1,7 +1,7 @@
 export const EVENTS_PATH = "api/events";
 // The browser reconnects a dropped stream by itself; a stream it gave up on (the
 // server answered something else) is opened again after REOPEN_MS.
-export const REOPEN_MS = 5000;
+const REOPEN_MS = 5000;
 // EventSource.CLOSED: the browser won't reconnect this one.
 const CLOSED = 2;
 
@@ -16,7 +16,7 @@ const CLOSED = 2;
  * A changed terminal as the server sends it: herdr's pane, status and kind.
  * An `output` event with `text` is the watched Terminal's output; a
  * `watch` event says whether it is streamed (`streaming`) or to be polled.
- * @typedef {{ pane_id: string, agent_status: string, agent?: string | null }} ChangedTerminal
+ * @typedef {import("../server/events").ChangedTerminal} ChangedTerminal
  * @typedef {{ changed?: ChangedTerminal[], refetch?: boolean, pane_id?: string, text?: string, streaming?: boolean }} StreamEvent
  */
 

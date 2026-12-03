@@ -1,18 +1,16 @@
-import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createHerdr, type Herdr } from "../server/herdr";
-import { createRoster, NAMED_IDLE_READS, RECENT_IDLE_READS } from "../server/roster";
+import { RECENT_IDLE_READS, RECENT_ROWS } from "../web/activity.js";
+import { createRoster } from "../server/roster";
 import type { Agent as PageAgent } from "../web/types.js";
 import { activityLinePanes, homeLists, memoryStorage, missingActivityLines, recordFirstSight, recordOpened } from "../web/home.js";
 import { makeFakeHerdr, type FakeAgent, type FakeConfig } from "./fake-herdr";
 import { herdrError, sorted } from "./support/http";
 import { FOOTER } from "./support/screens";
 
-const fakes: ReturnType<typeof makeFakeHerdr>[] = [];
-afterAll(() => fakes.splice(0).forEach((fake) => fake.dispose()));
 
 function setup(config: FakeConfig) {
   const fake = makeFakeHerdr(config);
-  fakes.push(fake);
   let clock = 1_000;
   const roster = createRoster(createHerdr(fake.bin), () => clock);
   const readsOf = (paneId: string) => fake.calls().filter((call) => call[1] === "read" && call[2] === paneId).length;
@@ -72,7 +70,7 @@ describe.concurrent("the agents list", () => {
     expect([...new Set(readPanes())].sort()).toEqual(["w1:p1", ...recent].sort());
   });
 
-  test(`the first ${NAMED_IDLE_READS} names the page gives are read too when listed and idle; other names are ignored`, async () => {
+  test(`the first ${RECENT_ROWS} names the page gives are read too when listed and idle; other names are ignored`, async () => {
     const idle = idleRun("w2:p", RECENT_IDLE_READS + 12);
     const agents = [agent("w1:p1", "working", 50), ...idle];
     const { roster, readPanes } = setup({ agents, outputs: wordsOf(agents) });

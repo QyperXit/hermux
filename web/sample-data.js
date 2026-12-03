@@ -1,5 +1,5 @@
 import { RECENT_IDLE_READS } from "./activity.js";
-import { fileProblem, pictureProblem } from "./api.js";
+import { ApiError, errorMessage, fileProblem, pictureProblem } from "./api.js";
 
 /**
  * @typedef {import("./types.js").Agent} Agent
@@ -126,7 +126,7 @@ function idleOutput(folder) {
 const now = Date.now();
 
 // herdr's state_change_seq is one counter for all agents; completion_seq is the
-// seq of an agent's last completion. latest_line is what the server would show.
+// seq of an agent's last completion.
 let seq = 390;
 
 /** @type {Agent[]} */
@@ -210,21 +210,10 @@ const shellOutputs = {};
 /** @param {number} ms */
 const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-class HerdrError extends Error {
-  /**
-   * @param {string} code
-   * @param {string} message
-   */
-  constructor(code, message) {
-    super(message);
-    this.code = code;
-  }
-}
-
 /** @param {string} paneId */
 function findAgent(paneId) {
   const agent = agents.find((candidate) => candidate.pane_id === paneId);
-  if (!agent) throw new HerdrError("agent_not_found", "That agent has gone. It may have exited.");
+  if (!agent) throw new ApiError("agent_not_found", errorMessage("agent_not_found"));
   return agent;
 }
 
@@ -328,7 +317,7 @@ export function createSampleClient() {
     async listWorkspaceTerminals(workspaceId) {
       await pause(120);
       const terminals = sampleTerminals().filter((terminal) => terminal.workspace.id === workspaceId);
-      if (!terminals.length) throw new HerdrError("workspace_not_found", "That workspace has gone.");
+      if (!terminals.length) throw new ApiError("workspace_not_found", errorMessage("workspace_not_found"));
       return {
         workspace: { id: workspaceId, label: WORKSPACES[workspaceId] },
         terminals: terminals.map((terminal) => ({ latest_line: "Ready.", ...terminal })),
@@ -359,7 +348,7 @@ export function createSampleClient() {
       if (shell) return typeInShell(shell, text);
       const agent = findAgent(paneId);
       if (agent.agent_status === "blocked") {
-        throw new HerdrError("agent_blocked", "It's waiting on a question. Answer it with the keys.");
+        throw new ApiError("agent_blocked", errorMessage("agent_blocked"));
       }
       appendOutput(paneId, `❯ ${text}`);
       setStatus(agent, "working");
@@ -369,7 +358,6 @@ export function createSampleClient() {
       }, 5000);
     },
 
-    // The demo never uploads: it answers with a made-up place on the laptop.
     async uploadImage(file) {
       await pause(600);
       return { path: "/home/you/hermux/.uploads/20261105T091500Z-3f9c2a71b8d04e65.png", name: "20261105T091500Z-3f9c2a71b8d04e65.png", size: file.size };
@@ -378,16 +366,16 @@ export function createSampleClient() {
     async readPicture(path) {
       await pause(150);
       const picture = PICTURES[path];
-      if (!picture) throw new HerdrError("picture_not_found", pictureProblem(404));
+      if (!picture) throw new ApiError("picture_not_found", pictureProblem(404));
       return new Blob([picture], { type: "image/svg+xml" });
     },
 
     async readFileInfo() {
-      throw new HerdrError("file_not_found", fileProblem(404));
+      throw new ApiError("file_not_found", fileProblem(404));
     },
 
     async readFile() {
-      throw new HerdrError("file_not_found", fileProblem(404));
+      throw new ApiError("file_not_found", fileProblem(404));
     },
 
     async sendKeys(paneId, keys) {
@@ -404,7 +392,6 @@ export function createSampleClient() {
       }
     },
 
-    // The sample data has no event stream, so nothing is ever watched.
     async watchOutput() {},
     async unwatchOutput() {},
   };

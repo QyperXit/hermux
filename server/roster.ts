@@ -1,12 +1,10 @@
-import { RECENT_IDLE_READS, RECENT_ROWS } from "../web/activity.js";
+import { RECENT_IDLE_READS, RECENT_ROWS, seqOf } from "../web/activity.js";
 import { HerdrError, SHELL, type Agent, type Herdr, type Pane, type Tab } from "./herdr";
 import { pausedLine, type Paused } from "../web/subagents.js";
 import { readLook, shellLatestLine } from "./latest-line";
 import { kindOf, tabsOf, toTerminals, type Terminal } from "./terminals";
 
 export const LATEST_LINE_STATUSES = new Set(["blocked", "working", "unknown", "done"]);
-export { RECENT_IDLE_READS };
-export const NAMED_IDLE_READS = RECENT_ROWS;
 const READ_REUSE_MS = 3_000;
 const OBSERVED_WITHIN_MS = 10_000;
 // Tab labels change rarely, so every list reuses the last `tab list` the
@@ -32,14 +30,12 @@ function keepListed(memory: Map<string, unknown>, listed: string[]) {
   for (const paneId of memory.keys()) if (!panes.has(paneId)) memory.delete(paneId);
 }
 
-const seqOf = (agent: Agent) => (typeof agent.state_change_seq === "number" ? agent.state_change_seq : -Infinity);
-
 function agentsToRead<T extends Agent>(agents: T[], shownIdlePanes: string[]) {
   const recentIdle = agents
     .filter((agent) => agent.agent_status === "idle")
     .sort((a, b) => seqOf(b) - seqOf(a))
     .slice(0, RECENT_IDLE_READS);
-  const names = new Set(shownIdlePanes.slice(0, NAMED_IDLE_READS));
+  const names = new Set(shownIdlePanes.slice(0, RECENT_ROWS));
   return agents.filter(
     (agent) =>
       LATEST_LINE_STATUSES.has(agent.agent_status) ||
@@ -67,7 +63,6 @@ export function shownStatus(status: string, waiting: boolean | undefined, paused
 
 const statusOf = (status: string, read: PaneLine) => shownStatus(status, read.waiting, Boolean(read.paused));
 
-// A paused agent's line says so; any other keeps the line read.
 function shownLine(status: string, read: PaneLine): LatestLine {
   const { waiting, paused, ...line } = read;
   return statusOf(status, read) === "paused" && paused ? { ...line, latest_line: pausedLine(paused) } : line;

@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
-import { createHerdr, isAllowedKey } from "../server/herdr";
+import { createHerdr } from "../server/herdr";
+import { isAllowedKey } from "../web/key-grammar.js";
 import { REFUSED_KEYS, REPRESENTATIVE_KEYS, VALID_KEYS } from "./support/key-grammar";
 
 test("every key name of the approved families is allowed", () => {

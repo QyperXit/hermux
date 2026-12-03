@@ -3,6 +3,7 @@ import { markdownHtml } from "../web/history.js";
 import { readerHtml, readerParts } from "../web/reader.js";
 import { CUT_TOP_TABLE_SCREEN, NARROW_TABLE_SCREEN, TWO_TABLES_SCREEN } from "./support/atomic-tables";
 import { declarations } from "./support/css";
+import { markup } from "./support/fake-dom";
 import { BOLD, CYAN, ESC, RESET, rowsOf } from "./support/stacked";
 
 const blocksOf = (html: string) => [...html.matchAll(/<div class="block">(.*?)<\/div>/gs)].map((match) => match[1]);
@@ -86,7 +87,7 @@ describe("Markdown tables in Earlier messages", () => {
 
   test("a header or title written wholly in bold, with ** or __, shows as plain text", () => {
     const html = markdownHtml(["| **Name** | **Note** |", "|---|---|", "| __one__ | text |"].join("\n"));
-    expect(html).toBe(`<div class="stacked"><section class="stacked-row"><strong class="stacked-title">one</strong><dl class="stacked-fields"><dt>Note</dt><dd>text</dd></dl></section></div>`);
+    expect(markup(html)).toBe(markup(`<div class="stacked"><section class="stacked-row"><strong class="stacked-title">one</strong><dl class="stacked-fields"><dt>Note</dt><dd>text</dd></dl></section></div>`));
   });
 
   test("no separator row, no data row, a different separator or a row with extra cells is not a table: the mono block stays", () => {
@@ -97,7 +98,7 @@ describe("Markdown tables in Earlier messages", () => {
       ["| a | b |", "| -- | text |", "| c | d |"],
       ["| a | b |", "|---|---|", "| c | d | e |"],
     ]) {
-      expect(markdownHtml(rows.join("\n"))).toBe(`<div class="block">${rows.join("\n")}</div>`);
+      expect(markup(markdownHtml(rows.join("\n")))).toBe(markup(`<div class="block">${rows.join("\n")}</div>`));
     }
   });
 
@@ -123,7 +124,7 @@ describe("Atomic's box-drawn tables on the Live screen", () => {
 
   test("a table whose top is above the screen shows its visible rows in cell order under \"Table continues above\", with no labels", () => {
     const html = readerHtml(CUT_TOP_TABLE_SCREEN);
-    expect(html).toContain(`<div class="stacked"><p class="stacked-note">Table continues above</p><section class="stacked-row">`);
+    expect(markup(html)).toContain(markup(`<div class="stacked"><p class="stacked-note">Table continues above</p><section class="stacked-row">`));
     const rows = rowsOf(html);
     expect(rows.map((row) => row.title)).toEqual([null, "Beta skill", "Gamma modeling"]);
     expect(rows.every((row) => row.fields.every(([label]) => label === null))).toBe(true);
@@ -151,7 +152,7 @@ describe("Atomic's box-drawn tables on the Live screen", () => {
 
   test("words cut in a narrow table are whole again, however much of the word is on the next line", () => {
     const html = readerHtml(NARROW_TABLE_SCREEN);
-    expect(html).toContain(`<div class="stacked"><p class="stacked-note">Table continues above</p><section class="stacked-row">`);
+    expect(markup(html)).toContain(markup(`<div class="stacked"><p class="stacked-note">Table continues above</p><section class="stacked-row">`));
     const [, quince, bell] = rowsOf(html);
     expect(quince.title).toBe("Ripplequince");
     expect(quince.fields.at(-1)?.[1]).toStartWith("Ripplequinces have swirling patterns on their skin, and no two fruits ever look");

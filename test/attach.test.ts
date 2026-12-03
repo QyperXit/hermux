@@ -4,11 +4,12 @@ import { join } from "node:path";
 import { createApp } from "../server/app";
 import { createHerdr } from "../server/herdr";
 import { createHttpClient } from "../web/api.js";
-import { createAttachment, formatSize } from "../web/attach.js";
+import { createAttachment } from "../web/attach.js";
 import { composerHtml, drawComposer } from "../web/composer.js";
+import { formatSize } from "../web/html.js";
 import { WEB } from "./support/agents";
 import { cssRules, declarations } from "./support/css";
-import { asPageElement, fakePage, type FakeElement } from "./support/fake-dom";
+import { asPageElement, fakePage, settle as flush, type FakeElement } from "./support/fake-dom";
 import { ALLOWED_LOGIN } from "./support/http";
 import { keyBarScreen } from "./support/key-bar";
 import { image, makeUploads, removeUploadFolders } from "./support/uploads";
@@ -28,8 +29,6 @@ class Upload {
 }
 
 const coded = (code: string, message: string) => Object.assign(new Error(message), { code });
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 const choose = (into: FakeElement, files: File[]) => {
   Object.assign(into, { files });
   into.value = `C:\\fakepath\\${files[0]?.name}`;
@@ -913,11 +912,17 @@ describe("the clip menu", () => {
   test("leaving the screen with it open: a later tap on whatever the page shows next is ignored, and so is a block after it", () => {
     const screen = clipScreen();
     screen.open();
+    const focused = screen.focused();
     screen.root.innerHTML = '<button type="button">A home row</button>';
     const homeRow = screen.root.querySelectorAll("button")[0];
+    const prevented: boolean[] = [];
+    screen.root.addEventListener("click", (event) => void prevented.push(event.defaultPrevented));
     expect(() => screen.click(homeRow)).not.toThrow();
     expect(() => screen.click(homeRow)).not.toThrow();
+    expect(prevented).toEqual([false, false]);
     expect(() => screen.attachment.setHidden(true)).not.toThrow();
+    expect([screen.focused(), screen.root.querySelectorAll("button"), homeRow.shown]).toEqual([focused, [homeRow], true]);
+    expect([screen.opened, screen.uploads, screen.sentTexts]).toEqual([[], [], []]);
   });
 
   test("its two icons are drawn in the page's sprite", () => {

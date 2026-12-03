@@ -29,7 +29,7 @@ const statusOf = (error: unknown) => (isRecord(error) && typeof error.statusCode
 const isGone = (status: number | undefined) => status === 404 || status === 410;
 const isTransient = (status: number | undefined) => status === undefined || status === 429 || status >= 500;
 
-export type Delivery = "sent" | "gone" | "failed";
+type Delivery = "sent" | "gone" | "failed";
 
 export function createPush({ store, send, retryMs = RETRY_MS, log = console.error }: { store: PushStore; send: Send; retryMs?: number; log?: (message: string) => void }) {
   async function attempt(subscription: Subscription, text: string): Promise<{ status?: number } | null> {

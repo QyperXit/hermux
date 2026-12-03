@@ -1,4 +1,4 @@
-import { need } from "./dom.js";
+import { bindBusyClick, need } from "./dom.js";
 import { escapeHtml } from "./html.js";
 
 /** @typedef {import("./subagents.js").Waiting} Waiting */
@@ -17,29 +17,9 @@ const cardHtml = () => `
  */
 export function attachQuestionCard(screen, open) {
   need(screen, ".controls").insertAdjacentHTML("afterbegin", cardHtml());
-  /** @type {HTMLButtonElement} */
-  const button = need(screen, ".question-card-open");
-  let opening = false;
-  const showOpening = (/** @type {boolean} */ on) => {
-    opening = on;
-    button.disabled = on || button.dataset.draft === "1";
-    button.setAttribute("aria-busy", String(on));
-  };
-  button.addEventListener("click", async () => {
-    if (opening || button.dataset.draft === "1") return;
-    showOpening(true);
-    try {
-      await open();
-    } finally {
-      showOpening(false);
-    }
-  });
+  bindBusyClick(need(screen, ".question-card-open"), open);
 }
 
-// The card while a subagent waits for an answer and no question is on the
-// screen: "‹name› is asking · ‹its task›", its question when the main chat
-// shows it, and one button that opens its chat. While Atomic's prompt holds
-// a draft the button can't reach the list of agents, and the card says so.
 /**
  * @param {HTMLElement} screen the Terminal screen holding the card
  * @param {Waiting | null} waiting

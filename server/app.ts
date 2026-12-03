@@ -1,5 +1,5 @@
 import { extname, resolve, sep } from "node:path";
-import { HerdrError, checkTarget, type Herdr } from "./herdr";
+import { HerdrError, checkTarget, isRecord, type Herdr } from "./herdr";
 import type { LiveEvent, LiveEvents } from "./events";
 import { parseHistoryQuery, parseTableAnchors, type createHistory } from "./history";
 import { parseSubscription } from "./push-store";
@@ -59,6 +59,10 @@ const privateBytes = (bytes: Uint8Array<ArrayBuffer>, type: string, extra: Recor
 
 const errorResponse = (code: string, message: string) => json({ error: { code, message } }, STATUS[code] ?? 502);
 
+const noSuchRoute = () => new HerdrError("not_found", "No such API route.");
+const noSuchStream = () => new HerdrError("not_found", "No such event stream: open /api/events first.");
+const crossSiteRefused = () => new HerdrError("cross_site_request", "Requests from other sites are refused.");
+
 // Bun.serve closes a connection that sends nothing for this long (its default idleTimeout).
 const BUN_IDLE_TIMEOUT_S = 10;
 const RETRY_MS = 2_000;
@@ -70,7 +74,7 @@ const sseFrame = ({ type, ...data }: StreamEvent) => `event: ${type}\ndata: ${JS
 
 type EventFeed = Pick<LiveEvents, "subscribe">;
 
-function eventStream(request: Request, events: EventFeed, attach?: (send: (event: StreamEvent) => void) => () => void): Response {
+function eventStream(request: Request, events: EventFeed, attach: (send: (event: StreamEvent) => void) => () => void): Response {
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const body = new ReadableStream<Uint8Array>({
@@ -85,13 +89,13 @@ function eventStream(request: Request, events: EventFeed, attach?: (send: (event
         }
       };
       send(`retry: ${RETRY_MS}\n\n`);
-      const detach = attach?.((event) => send(sseFrame(event)));
+      const detach = attach((event) => send(sseFrame(event)));
       const unsubscribe = events.subscribe((event) => send(sseFrame(event)));
       const heartbeat = setInterval(() => send(": keep-alive\n\n"), HEARTBEAT_MS);
       cleanup = () => {
         if (!open) return;
         open = false;
-        detach?.();
+        detach();
         unsubscribe();
         clearInterval(heartbeat);
       };
@@ -118,7 +122,7 @@ async function readBody(request: Request): Promise<Record<string, unknown>> {
   }
   try {
     const body = await request.json();
-    if (body && typeof body === "object" && !Array.isArray(body)) return body;
+    if (isRecord(body)) return body;
   } catch {}
   throw new HerdrError("bad_request", "The request body must be a JSON object.");
 }
@@ -129,7 +133,7 @@ function isCrossSite(request: Request) {
 }
 
 function refuseCrossSiteRead(request: Request) {
-  if (isCrossSite(request)) throw new HerdrError("cross_site_request", "Requests from other sites are refused.");
+  if (isCrossSite(request)) throw crossSiteRefused();
 }
 
 function terminalKind(body: Record<string, unknown>): string {
@@ -152,6 +156,8 @@ async function textBody(request: Request) {
   if (typeof body.text !== "string") throw new HerdrError("bad_request", "`text` must be a string.");
   return { body, text: body.text };
 }
+
+const shownIdlePanesOf = (url: URL) => (url.searchParams.get("lines") ?? "").split(",");
 
 const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((item) => typeof item === "string");
 
@@ -219,7 +225,7 @@ export function createApp({
   async function streamOf(request: Request): Promise<{ watcher: Watcher; viewer: Viewer }> {
     const body = await readBody(request);
     const viewer = typeof body.stream === "string" ? streams.get(body.stream) : undefined;
-    if (!watcher || !viewer) throw new HerdrError("not_found", "No such event stream: open /api/events first.");
+    if (!watcher || !viewer) throw noSuchStream();
     return { watcher, viewer };
   }
 
@@ -256,19 +262,20 @@ export function createApp({
     const method = request.method;
     if (encodedPane === undefined) {
       if (method !== "GET") throw new HerdrError("method_not_allowed", "Use GET.");
-      return list((url.searchParams.get("lines") ?? "").split(","));
+      return list(shownIdlePanesOf(url));
     }
     const paneId = decodeTarget(encodedPane);
     const name = action ?? PANE_ITSELF;
-    if (!Object.hasOwn(routes, name)) throw new HerdrError("not_found", "No such API route.");
+    if (!Object.hasOwn(routes, name)) throw noSuchRoute();
     const methods = routes[name];
     if (!Object.hasOwn(methods, method)) throw new HerdrError("method_not_allowed", `${method} isn't allowed here.`);
     return methods[method](paneId);
   }
 
-  function agentsApi(request: Request, url: URL, encodedPane: string | undefined): Promise<Response> {
-    if (encodedPane !== undefined) throw new HerdrError("not_found", "No such API route.");
-    return collectionApi(request, url, undefined, undefined, async (shownIdlePanes) => json({ agents: await roster.agents(shownIdlePanes) }), {});
+  async function agentsApi(request: Request, url: URL, encodedPane: string | undefined): Promise<Response> {
+    if (encodedPane !== undefined) throw noSuchRoute();
+    if (request.method !== "GET") throw new HerdrError("method_not_allowed", "Use GET.");
+    return json({ agents: await roster.agents(shownIdlePanesOf(url)) });
   }
 
   async function savedTables(paneId: string, url: URL) {
@@ -328,7 +335,7 @@ export function createApp({
             const ticket = (watchGeneration.get(viewer) ?? 0) + 1;
             watchGeneration.set(viewer, ticket);
             await herdr.pane(paneId);
-            if (!isStreamOpen(viewer)) throw new HerdrError("not_found", "No such event stream: open /api/events first.");
+            if (!isStreamOpen(viewer)) throw noSuchStream();
             if (isLatestWatch(viewer, ticket)) watcher.watch(viewer, paneId);
             return json({ ok: true });
           },
@@ -345,7 +352,7 @@ export function createApp({
   }
 
   async function pushApi(request: Request, name: string | undefined): Promise<Response> {
-    if (!push) throw new HerdrError("not_found", "No such API route.");
+    if (!push) throw noSuchRoute();
     refuseCrossSiteRead(request);
     const method = request.method;
     const endpointOf = (body: Record<string, unknown>) => {
@@ -376,12 +383,12 @@ export function createApp({
       if (delivery === "failed") throw new HerdrError("push_failed", "The push service didn't accept the test.");
       return json({ ok: true });
     }
-    throw new HerdrError("not_found", "No such API route.");
+    throw noSuchRoute();
   }
 
   async function api(request: Request, url: URL): Promise<Response> {
     const [, , resource, target, action, ...rest] = url.pathname.split("/");
-    if (rest.length) throw new HerdrError("not_found", "No such API route.");
+    if (rest.length) throw noSuchRoute();
     if (resource === "agents") return agentsApi(request, url, target);
     if (resource === "terminals") return terminalsApi(request, url, target, action);
     if (resource === "events" && target === undefined && events) {
@@ -415,7 +422,7 @@ export function createApp({
       if (request.method !== "GET") throw new HerdrError("method_not_allowed", "Use GET.");
       return json(await roster.workspace(decodeTarget(target)));
     }
-    throw new HerdrError("not_found", "No such API route.");
+    throw noSuchRoute();
   }
 
   return async function fetch(request: Request): Promise<Response> {
@@ -425,7 +432,8 @@ export function createApp({
     // tailscale serve adds the login header to any request from the phone, even
     // one fired by another site's page, so changes must come from this page.
     if (request.method !== "GET" && request.method !== "HEAD" && isCrossSite(request)) {
-      return errorResponse("cross_site_request", "Requests from other sites are refused.");
+      const { code, message } = crossSiteRefused();
+      return errorResponse(code, message);
     }
     const url = new URL(request.url);
     if (url.pathname !== "/api" && !url.pathname.startsWith("/api/")) return serveStatic(request, url.pathname);

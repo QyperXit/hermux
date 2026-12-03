@@ -95,8 +95,6 @@ function answerHtml(option) {
   );
 }
 
-// Atomic 0.9.90's own question: its header small, the question large, and
-// each option a row to tap.
 /** @param {Question} question */
 function questionHtml(question) {
   const step = question.step ? `Question ${question.step.at} of ${question.step.of}` : "";
@@ -112,8 +110,6 @@ function questionHtml(question) {
   );
 }
 
-// /tasks while it lists only paused helpers as working: each paused
-// helper's row is a key that opens it, the other rows stay as drawn.
 /**
  * @param {Row[]} rows
  * @param {{ start: number, end: number }} list

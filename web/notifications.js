@@ -172,9 +172,6 @@ const LINES = {
 /** @type {Record<Status, string>} */
 const BELL_WORDS = { checking: "checking", on: "on", off: "off", blocked: "blocked", unsupported: "not supported" };
 
-// The bell key of the home and All headers: a bell while it is on, a slashed
-// bell otherwise, muted (Legend Grey) while the browser blocks or can't push.
-// Its label names the state; a tap opens the panel.
 /**
  * @param {View} view
  * @param {boolean} expanded whether the panel is open

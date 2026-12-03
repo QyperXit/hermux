@@ -420,7 +420,6 @@ export function createKeyBar({ storage, timers = PAGE_TIMERS }) {
    */
   function setCommandsEditor(open, { focus = true } = {}) {
     if (!open && state.editingCommands) {
-      // Empty commands can't be sent, so they aren't kept.
       state.commands = state.commands.filter((command) => command.trim());
       saveCommands(storage, state.commands);
     }
@@ -527,12 +526,10 @@ export function createKeyBar({ storage, timers = PAGE_TIMERS }) {
   }
 
   return {
-    // A newly drawn Terminal screen (`screen` holds its `.controls`): the key
-    // bar draws its part first in the controls, with the picker and the
-    // commands editor closed, and asks `to` to send and announce. While a
-    // panel is open the screen carries is-editing-keys or is-editing-commands.
     /**
-     * @param {HTMLElement} drawn
+     * Draws the key bar first in `drawn`'s `.controls`, with the picker and the
+     * commands editor closed.
+     * @param {HTMLElement} drawn a newly drawn Terminal screen
      * @param {KeyBarIntents} to
      */
     attach(drawn, to) {

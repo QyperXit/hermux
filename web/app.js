@@ -146,14 +146,9 @@ function switchTheme(button) {
   need(button, "use").setAttribute("href", `#i-theme-${theme}`);
 }
 
-/** @param {RequestError} error */
-function offlineReason(error) {
-  return retryingText(error);
-}
-
 /** @param {Snapshot} view */
 function freshnessLine(view) {
-  if (view.listError) return `<span class="freshness is-offline">${icon("i-offline")}${escapeHtml(offlineReason(view.listError))}</span>`;
+  if (view.listError) return `<span class="freshness is-offline">${icon("i-offline")}${escapeHtml(retryingText(view.listError))}</span>`;
   const time = clockTime(new Date(view.updatedAt || Date.now()));
   return `<span class="freshness">${freshnessText({ streaming: view.streaming, sample: client.isSample, time })}</span>`;
 }
@@ -350,9 +345,6 @@ async function sendPrompt(text) {
 
 let answerInFlight = false;
 
-// Answers the question on the Live screen with option `number`, its keys
-// chosen again from the screen read just before they are sent, and only while
-// that screen still asks the same question.
 /** @param {number} number */
 async function answerWith(number) {
   const asked = liveScreen?.question ?? null;
@@ -378,9 +370,6 @@ const STEP_MS = 150;
 const MAX_STEPS = 16;
 let bringing = false;
 
-// Brings an agent to Atomic's screen, one send at a time, each chosen from
-// the screen read just before it (`next`: stepTowards, stepToTask); a read
-// that doesn't show the last send yet is read again.
 /**
  * @param {(screen: import("./screen.js").Screen, progress: import("./subagents.js").Progress) => import("./subagents.js").Step} next
  * @param {string} label
@@ -423,8 +412,6 @@ async function bringToScreen(next, label, there) {
   }
 }
 
-// Show helpers: /tasks typed into Atomic's empty main prompt, chosen from a
-// fresh read (see showHelpersStep).
 async function showHelpers() {
   /** @type {{ step: ReturnType<typeof showHelpersStep> | null }} */
   const chosen = { step: null };

@@ -94,7 +94,6 @@ export function createNeedsYou({
         listeners.delete(listener);
       };
     },
-    isLive: () => events.isLive(),
     look,
   };
 }

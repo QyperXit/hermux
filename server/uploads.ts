@@ -4,9 +4,9 @@
 // Nothing here serves them back, and their contents are never logged.
 import { chmodSync, lstatSync, mkdirSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { HerdrError } from "./herdr";
+import { MAX_UPLOAD_BYTES } from "../web/file-rules.js";
+import { HerdrError, tooBig } from "./herdr";
 
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024;
 export const MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024;
 export const KEEP_MS = 7 * 24 * 60 * 60 * 1000;
 export const SWEEP_EVERY_MS = 24 * 60 * 60 * 1000;
@@ -19,7 +19,7 @@ const SAVED_NAME = /^\d{8}T\d{6}Z-[0-9a-f]{16}\.(png|jpg|webp|gif|heic)$/;
 const HEIC_BRANDS = new Set(["heic", "heix", "hevc", "hevx", "heim", "heis"]);
 const HEIC_ONLY_IF_LISTED = new Set(["mif1", "msf1"]);
 
-const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
+export const ascii = (bytes: Uint8Array, from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to));
 const startsWith = (bytes: Uint8Array, head: number[]) => head.every((byte, index) => bytes[index] === byte);
 
 function isHeic(bytes: Uint8Array) {
@@ -42,13 +42,22 @@ export function detectImage(bytes: Uint8Array): Kind | null {
   return null;
 }
 
-const tooBig = () => new HerdrError("payload_too_large", `That image is over ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`);
 const notAnImage = () => new HerdrError("unsupported_media_type", "That isn't a PNG, JPEG, WebP, GIF or HEIC image.");
 
 type Bytes = Uint8Array<ArrayBuffer>;
 
+export function joinChunks(chunks: Uint8Array[], length: number): Bytes {
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  return bytes;
+}
+
 async function readCapped(request: Request): Promise<Bytes> {
-  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) throw tooBig();
+  if (Number(request.headers.get("content-length")) > MAX_BODY_BYTES) throw tooBig("image", MAX_UPLOAD_BYTES);
   const reader = request.body?.getReader();
   if (!reader) throw new HerdrError("bad_request", "The request has no image in it.");
   const chunks: Uint8Array[] = [];
@@ -59,17 +68,11 @@ async function readCapped(request: Request): Promise<Bytes> {
     length += value.length;
     if (length > MAX_BODY_BYTES) {
       await reader.cancel();
-      throw tooBig();
+      throw tooBig("image", MAX_UPLOAD_BYTES);
     }
     chunks.push(value);
   }
-  const bytes = new Uint8Array(length);
-  let at = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, at);
-    at += chunk.length;
-  }
-  return bytes;
+  return joinChunks(chunks, length);
 }
 
 // The one image in the request: a multipart form's `image` file, or the whole
@@ -137,7 +140,7 @@ export function createUploads({ dir, now = Date.now, schedule = everyDay }: { di
 
     async accept(request: Request): Promise<Saved> {
       const { bytes, declared } = await imageOf(request);
-      if (bytes.length > MAX_UPLOAD_BYTES) throw tooBig();
+      if (bytes.length > MAX_UPLOAD_BYTES) throw tooBig("image", MAX_UPLOAD_BYTES);
       const kind = detectImage(bytes);
       if (!kind || (declared !== null && declared !== kind.type)) throw notAnImage();
       const name = `${stamp(now())}-${randomName()}.${kind.extension}`;

@@ -33,6 +33,7 @@ describe("the message box names its target", () => {
     expect(screen.root.querySelector(".send")?.textContent).toBe("");
     expect(screen.root.querySelectorAll(".send-label, .replies, .reply")).toEqual([]);
     expect(screen.root.querySelectorAll(".composer-box .slash, .composer-box .send")).toHaveLength(2);
+    expect(screen.root.querySelectorAll('.composer [type="submit"]')).toEqual([screen.root.querySelector(".send")!]);
   });
 });
 
@@ -97,9 +98,15 @@ describe("leaving the screen with the saved commands open", () => {
     const { screen } = composer();
     screen.tap(screen.button("Saved commands"));
     expect(screen.dialog("Send a saved command to weather-app").shown).toBe(true);
+    const focused = screen.focused();
     screen.root.innerHTML = '<button type="button">A home row</button>';
     const homeRow = screen.root.querySelectorAll("button")[0];
+    const prevented: boolean[] = [];
+    screen.root.addEventListener("click", (event) => void prevented.push(event.defaultPrevented));
     expect(() => screen.tap(homeRow)).not.toThrow();
     expect(() => screen.tap(homeRow)).not.toThrow();
+    expect(prevented).toEqual([false, false]);
+    expect([screen.focused(), screen.root.querySelectorAll("button"), homeRow.shown]).toEqual([focused, [homeRow], true]);
+    expect([screen.sentKeys, screen.sentTexts]).toEqual([[], []]);
   });
 });

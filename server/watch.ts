@@ -3,7 +3,7 @@
 // text is byte for byte what a poll returns: the Reader, the Join and Earlier
 // messages see no difference.
 import { Terminal, type IBufferCell } from "@xterm/headless";
-import { HerdrError, isRecord, type Frame, type Herdr, type Observation, type Pane } from "./herdr";
+import { errorMessage, HerdrError, isRecord, type Frame, type Herdr, type Observation, type Pane } from "./herdr";
 
 // The canvas the stream is observed on. herdr pads a pane to it, or clips it,
 // and never resizes it, so the canvas is at least OBSERVE_ROWS tall and never
@@ -158,7 +158,7 @@ export function createWatcher({
     if (!isCurrent(entry, run)) return;
     endStream(entry);
     setStreaming(entry, false);
-    console.error(`Live output: the stream of ${entry.paneId} stopped (${error instanceof Error ? error.message : String(error)}). Retrying.`);
+    console.error(`Live output: the stream of ${entry.paneId} stopped (${errorMessage(error)}). Retrying.`);
     clearTimeout(entry.retry);
     entry.retry = setTimeout(() => open(entry), entry.wait);
     entry.wait = Math.min(entry.wait * 2, retryMs.max);

@@ -38,7 +38,6 @@ const CONFIG: FakeConfig = {
 type Sent = { method: string; path: string; type: string | null; body: unknown };
 
 const realFetch = globalThis.fetch;
-const fakes: ReturnType<typeof makeFakeHerdr>[] = [];
 const servers: ReturnType<typeof Bun.serve>[] = [];
 let fake: ReturnType<typeof makeFakeHerdr>;
 let sent: Sent[];
@@ -63,7 +62,6 @@ function serve(fetch: (request: Request) => Response | Promise<Response>) {
 beforeEach(() => {
   sent = [];
   fake = makeFakeHerdr(CONFIG);
-  fakes.push(fake);
   const herdr = createHerdr(fake.bin, { submitDelayMs: 0 });
   const store = makeStore([{ id: "s1", entries }, { id: "s2", modified: "2026-10-28T10:00:00Z", entries: [user("a table please"), assistant("| A | B |\n|---|---|\n| one | two words |")] }]);
   serve(createApp({ herdr, allowedLogin: ALLOWED_LOGIN, webRoot: "/nonexistent", history: createHistory({ herdr, openStore: () => openSessionStore(store) }) }));
@@ -76,7 +74,6 @@ afterEach(() => {
 
 afterAll(() => {
   for (const server of servers) server.stop(true);
-  for (const each of fakes) each.dispose();
 });
 
 describe("reads", () => {

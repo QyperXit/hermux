@@ -42,7 +42,8 @@ const EMPTY_PROMPT = /^\s*❯\s*(?:(?:Message|Answer) @\S+…|Message @\S+ to wa
 const ENDED_TURN = /^\s*∀ \p{Lu}[\p{L}'-]* for \d+(?:s|m \d+s|h \d+m)(?: · [↑↓] [\d.]+[kmbtKMB]? tokens)?\s*$/u;
 const BUSY_FOOTER = /^\s*esc to /;
 const SEE_SUBAGENTS = / · \/tasks to see subagents · \? keys\s*$/;
-const PAUSED = /^paused\b/;
+export const ASKING = /^needs input\b/;
+export const PAUSED = /^paused\b/;
 const ENDED = /^(?:done|failed|stopped)\b/;
 // A /tasks row, " ❯ ‖ asker  ‹model›  ‹task›  paused · 25s", and its title's counts.
 const TASKS_ROW = new RegExp(String.raw`^ (${CURSOR_MARK}| ) (\S) (\S+)(?: {2,}(\S.*?))?\s*$`, "u");
@@ -348,7 +349,7 @@ export function promptState({ rows }) {
 export function stepTowards(screen, target, progress = { sent: null }) {
   const shown = shownAgent(screen);
   const panel = agentPanel(screen);
-  const there = target === "main" ? !shown : Boolean(shown && (screen.question || /^needs input\b/.test(shown.state ?? "")));
+  const there = target === "main" ? !shown : Boolean(shown && (screen.question || ASKING.test(shown.state ?? "")));
   if (!panel?.focused) {
     if (there) return { done: true };
     if (progress.sent === "down" || progress.sent === "enter") return { wait: true };

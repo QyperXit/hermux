@@ -1,8 +1,7 @@
 import { NOT_A_PICTURE, LAPTOP_UNREACHABLE, describeError } from "./api.js";
-import { formatSize } from "./attach.js";
-import { COPIED_MS, baseName, dialogLayer } from "./dialog.js";
+import { BROWSER_PREVIEWS, COPIED_MS, baseName, dialogHistory, dialogLayer } from "./dialog.js";
 import { find, findAll, need } from "./dom.js";
-import { icon } from "./html.js";
+import { formatSize, icon } from "./html.js";
 
 /**
  * @typedef {{ scale: number, x: number, y: number }} View the picture's zoom, and its offset from the stage's centre in px
@@ -11,7 +10,7 @@ import { icon } from "./html.js";
  * @typedef {import("./dialog.js").KeyEvents} KeyEvents
  * @typedef {import("./dialog.js").BackEvents} BackEvents
  * @typedef {import("./dialog.js").PageHistory} PageHistory
- * @typedef {{ create: (blob: Blob) => string, revoke: (url: string) => void }} Previews
+ * @typedef {import("./dialog.js").Previews} Previews
  */
 
 export const MAX_ZOOM = 4;
@@ -21,12 +20,6 @@ const DOUBLE_TAP_MS = 300;
 const TAP_SLOP_PX = 12;
 const DOUBLE_TAP_SLOP_PX = 32;
 const FITTED = Object.freeze({ scale: 1, x: 0, y: 0 });
-
-/** @type {Previews} */
-const BROWSER_PREVIEWS = {
-  create: (blob) => URL.createObjectURL(blob),
-  revoke: (url) => URL.revokeObjectURL(url),
-};
 
 const VIEWER = `
     <section class="picture-viewer" role="dialog" aria-modal="true" aria-labelledby="picture-name" aria-describedby="picture-count">
@@ -84,9 +77,6 @@ export function clampView({ scale, x, y }, stage, content) {
   return { scale: zoom, x: keep(x, (content.width * zoom - stage.width) / 2), y: keep(y, (content.height * zoom - stage.height) / 2) };
 }
 
-/** @param {unknown} state */
-const isOurs = (state) => typeof state === "object" && state !== null && "picture" in state;
-
 /** @param {Point} a @param {Point} b */
 const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 
@@ -107,7 +97,8 @@ const midpoint = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
  * }} options
  */
 export function createPictureViewer({ page: pageElement, root: rootElement, client, previews = BROWSER_PREVIEWS, browser, copy }) {
-  const { page, root, trapTab } = dialogLayer({ name: "picture viewer", page: pageElement, root: rootElement, rootName: "picture root" });
+  const { page, root, trapTab, returnFocus } = dialogLayer({ name: "picture viewer", page: pageElement, root: rootElement, rootName: "picture root" });
+  const history = dialogHistory({ browser, stateKey: "picture", onKey, close });
 
   /**
    * @typedef {object} Shown
@@ -161,9 +152,7 @@ export function createPictureViewer({ page: pageElement, root: rootElement, clie
     img.addEventListener("load", onLoad);
     img.addEventListener("error", onError);
     bindGestures(need(root(), ".picture-stage"));
-    browser.history.pushState({ picture: true }, "");
-    browser.events.addEventListener("popstate", onBack);
-    browser.keys.addEventListener("keydown", onKey);
+    history.listen();
     closeKey.focus();
     show(shown.index);
   }
@@ -176,26 +165,12 @@ export function createPictureViewer({ page: pageElement, root: rootElement, clie
     closing.reading?.abort();
     if (closing.url) previews.revoke(closing.url);
     clearTimeout(closing.copied);
-    browser.keys.removeEventListener("keydown", onKey);
-    browser.events.removeEventListener("popstate", onBack);
-    if (popHistory && isOurs(browser.history.state)) browser.history.back();
+    history.unlisten(popHistory);
     root().hidden = true;
     root().replaceChildren();
     page().inert = false;
-    if (restoreFocus) returnFocus(closing);
+    if (restoreFocus) returnFocus(closing.trigger, closing.triggerKind, "data-view", closing.triggerPath);
   }
-
-  /** @param {Shown} closed */
-  function returnFocus({ trigger, triggerKind, triggerPath }) {
-    if (trigger.isConnected) {
-      trigger.focus();
-      return;
-    }
-    const same = findAll(page(), `.${triggerKind}[data-view]`).find((element) => element.getAttribute("data-view") === triggerPath);
-    (same ?? find(page(), ".output"))?.focus();
-  }
-
-  const onBack = () => close({ popHistory: false });
 
   /** @param {number} index */
   function show(index) {

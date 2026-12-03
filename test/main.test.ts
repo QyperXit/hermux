@@ -12,10 +12,8 @@ import { UPLOAD_HEADER } from "../web/upload-header.js";
 
 const MAIN = resolve(import.meta.dir, "../server/main.ts");
 
-const fakes: ReturnType<typeof makeFakeHerdr>[] = [];
 const scratch = mkdtempSync(join(tmpdir(), "main-test-"));
 afterAll(() => {
-  fakes.forEach((fake) => fake.dispose());
   rmSync(scratch, { recursive: true, force: true });
 });
 
@@ -39,7 +37,6 @@ for (const [name, value] of [
 ] as const) {
   test(`refuses to start when HERDR_ENV is ${name}, before herdr runs`, async () => {
     const fake = makeFakeHerdr();
-    fakes.push(fake);
     const proc = Bun.spawn([process.execPath, MAIN], {
       env: env({ HERDR_ENV: value, HERDR_BIN: fake.bin, PORT: "0" }),
       stdout: "pipe",
@@ -61,7 +58,6 @@ for (const [name, value] of [
 ] as const) {
   test(`refuses to start when AGENTS_ALLOWED_LOGIN is ${name}, before herdr runs`, async () => {
     const fake = makeFakeHerdr();
-    fakes.push(fake);
     // Run from an empty folder: Bun loads .env files from the working folder, and none may supply a login.
     const proc = Bun.spawn([process.execPath, MAIN], {
       cwd: scratch,
@@ -81,7 +77,6 @@ for (const [name, value] of [
 
 test("with HERDR_ENV=1 it listens on 127.0.0.1 only and enforces the login check over HTTP", async () => {
   const fake = makeFakeHerdr({ agents: [{ agent: "atomic", pane_id: "w1:p1", agent_status: "blocked", state_change_seq: 3 }] });
-  fakes.push(fake);
   const proc = Bun.spawn([process.execPath, MAIN], {
     env: env({ HERDR_ENV: "1", HERDR_BIN: fake.bin, PORT: "0" }),
     stdout: "pipe",
@@ -154,7 +149,6 @@ const SCREEN = ` question number 3 about the release\n ${LAST}\n ─────
 
 async function historyWith(store: string) {
   const fake = makeFakeHerdr({ agents: [AGENT], outputs: { [AGENT.pane_id]: SCREEN } });
-  fakes.push(fake);
   const { proc, base, banner } = await startMain({ HERDR_BIN: fake.bin, ATOMIC_SESSION_STORE: store });
   try {
     expect(banner).toContain(`sessions: ${store}, read-only`);
@@ -187,7 +181,6 @@ test("a store path that doesn't exist, or a file without Atomic's tables, gives 
 test("main.ts subscribes to herdr's events on the socket HERDR_SOCKET_PATH names, and streams them behind the login check", async () => {
   const events = makeFakeEvents();
   const fake = makeFakeHerdr({ agents: [{ pane_id: "w1:p1", agent_status: "idle", state_change_seq: 1 }] });
-  fakes.push(fake);
   const { proc, base, banner } = await startMain({ HERDR_BIN: fake.bin, HERDR_SOCKET_PATH: events.path });
   try {
     expect(banner).toContain(`events: ${events.path}`);
@@ -218,7 +211,6 @@ test("main.ts subscribes to herdr's events on the socket HERDR_SOCKET_PATH names
 // told (never in the repo), keeps them across restarts, and serves the public one.
 test("makes its push keys on first start in AGENTS_PUSH_DIR, reuses them after a restart, and serves only the public key", async () => {
   const fake = makeFakeHerdr();
-  fakes.push(fake);
   const pushDir = join(scratch, "push-restart");
   const keyOf = async () => {
     const { proc, base, banner } = await startMain({ HERDR_BIN: fake.bin, AGENTS_PUSH_DIR: pushDir });
@@ -252,7 +244,6 @@ test("makes its push keys on first start in AGENTS_PUSH_DIR, reuses them after a
 // clears the week-old ones on start, and caps the body the server will read.
 test("keeps uploads in AGENTS_UPLOADS_DIR (700, files 600), clears week-old ones on start, and refuses a body past its cap", async () => {
   const fake = makeFakeHerdr();
-  fakes.push(fake);
   const uploadsDir = join(scratch, "uploads-restart");
   mkdirSync(uploadsDir, { recursive: true });
   const stale = join(uploadsDir, "20260101T000000Z-0123456789abcdef.png");

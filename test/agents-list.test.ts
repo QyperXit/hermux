@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { RECENT_IDLE_READS } from "../server/roster";
+import { RECENT_IDLE_READS } from "../web/activity.js";
 import { sorted } from "./support/http";
 import { FOOTER } from "./support/screens";
 import { AGENTS, BLOCKED_ATOMIC_PANE, ATOMIC_PANE, PI_PANE, TABS, setup } from "./support/agents";

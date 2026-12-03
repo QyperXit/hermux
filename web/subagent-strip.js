@@ -1,5 +1,6 @@
-import { need } from "./dom.js";
+import { bindBusyClick, need } from "./dom.js";
 import { escapeHtml } from "./html.js";
+import { ASKING, PAUSED } from "./subagents.js";
 
 /** @typedef {import("./subagents.js").ShownAgent} ShownAgent */
 
@@ -13,8 +14,8 @@ export const stripHtml = () => `
 // rule ("needs input · 34s", "paused", "done · 23s", "17s · ↓ 16.6k tokens").
 /** @type {[RegExp, string, string][]} */
 const STATES = [
-  [/^needs input\b/, "is asking", "blocked"],
-  [/^paused\b/, "is paused", "idle"],
+  [ASKING, "is asking", "blocked"],
+  [PAUSED, "is paused", "idle"],
   [/^stopped\b/, "is stopped", "idle"],
   [/^done\b/, "is done", "done"],
   [/^failed\b/, "failed", "idle"],
@@ -36,26 +37,9 @@ function stateOf(state) {
  * @param {() => Promise<unknown>} back brings main back to the screen
  */
 export function attachSubagentStrip(screen, back) {
-  /** @type {HTMLButtonElement} */
-  const button = need(screen, ".subagent-strip-back");
-  let going = false;
-  button.addEventListener("click", async () => {
-    if (going) return;
-    going = true;
-    button.disabled = true;
-    button.setAttribute("aria-busy", "true");
-    try {
-      await back();
-    } finally {
-      going = false;
-      button.disabled = false;
-      button.setAttribute("aria-busy", "false");
-    }
-  });
+  bindBusyClick(need(screen, ".subagent-strip-back"), back);
 }
 
-// While a subagent is on Atomic's main screen: "‹name› is asking · ‹its
-// task›" (or its state), and a Back to main key.
 /**
  * @param {HTMLElement} screen
  * @param {ShownAgent | null} shown

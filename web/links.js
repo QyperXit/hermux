@@ -35,7 +35,7 @@ function withoutTrailing(found) {
  * @param {string} text
  * @returns {Target[]}
  */
-export function targetsIn(text) {
+function targetsIn(text) {
   /** @type {Target[]} */
   const found = [];
   for (const match of text.matchAll(TARGET)) {
@@ -51,7 +51,7 @@ export function targetsIn(text) {
 const linkOpen = (url) => `<a class="a-link" href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">`;
 
 /** @param {string} path */
-export const copyKeyHtml = (path) => `<button class="copy-key" type="button" data-copy="${escapeHtml(path)}" aria-label="Copy ${escapeHtml(path)}">copy</button>`;
+const copyKeyHtml = (path) => `<button class="copy-key" type="button" data-copy="${escapeHtml(path)}" aria-label="Copy ${escapeHtml(path)}">copy</button>`;
 
 const PICTURE = /\.(?:png|jpe?g|webp|gif)$/i;
 const NAMED_FILE = /^(?:~|\/tmp|\/home\/[^/]+)\/(?:[^/]+\/)*[^/]+\.[a-z0-9]{1,10}$/i;

@@ -1,11 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { createNotifyPanel } from "../web/notify-panel.js";
-import { FakeDocument, asPageElement, type FakeElement } from "./support/fake-dom";
+import { FakeDocument, asPageElement, settle, type FakeElement } from "./support/fake-dom";
 import { setup } from "./support/notifications";
 
 const BELL = '<button class="bell-key" type="button" aria-expanded="false"></button>';
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 // A page with a header bell and the layer the panel is drawn in, over the notifications `options` make.
 async function screen(options: Parameters<typeof setup>[0] = {}) {
   const made = setup(options);

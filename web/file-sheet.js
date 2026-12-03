@@ -1,9 +1,8 @@
 import { LAPTOP_UNREACHABLE, describeError, fileProblem } from "./api.js";
-import { formatSize } from "./attach.js";
-import { COPIED_MS, baseName, dialogLayer } from "./dialog.js";
+import { COPIED_MS, baseName, dialogHistory, dialogLayer } from "./dialog.js";
 import { find, findAll, need } from "./dom.js";
 import { MAX_FILE_BYTES } from "./file-rules.js";
-import { escapeHtml, icon } from "./html.js";
+import { escapeHtml, formatSize, icon } from "./html.js";
 import { duration } from "./rows.js";
 import { bindSwipeDown } from "./sheet.js";
 
@@ -34,7 +33,7 @@ const keepUrl = (blob) => {
 };
 
 /** @type {Phone} */
-export const BROWSER_PHONE = {
+const BROWSER_PHONE = {
   canShare: (files) => typeof navigator.canShare === "function" && navigator.canShare({ files }),
   share: (files) => navigator.share({ files }),
   save(blob, name) {
@@ -66,9 +65,6 @@ function metaOf({ name, size, modified, kind }) {
   const changed = ago === "now" ? " · changed just now" : ago ? ` · changed ${ago} ago` : "";
   return `${badgeOf(name, kind)} · ${formatSize(size)}${changed}`;
 }
-
-/** @param {unknown} state */
-const isOurs = (state) => typeof state === "object" && state !== null && "file" in state;
 
 /** @param {unknown} error */
 const errorName = (error) => (error instanceof Error ? error.name : "");
@@ -108,7 +104,8 @@ const SHEET = `
  * }} options
  */
 export function createFileSheet({ page: pageElement, root: rootElement, client, browser, phone = BROWSER_PHONE, copy }) {
-  const { page, root, trapTab } = dialogLayer({ name: "file sheet", page: pageElement, root: rootElement, rootName: "file root" });
+  const { page, root, trapTab, returnFocus } = dialogLayer({ name: "file sheet", page: pageElement, root: rootElement, rootName: "file root" });
+  const history = dialogHistory({ browser, stateKey: "file", onKey, close });
 
   /**
    * @typedef {object} Shown
@@ -154,9 +151,7 @@ export function createFileSheet({ page: pageElement, root: rootElement, client, 
     need(root(), ".file-close").addEventListener("click", () => close());
     need(root(), ".file-acts").addEventListener("click", onActionClick);
     bindSwipeDown(need(root(), ".file-sheet"), need(root(), ".switcher-head"), need(root(), ".file-body"), () => close());
-    browser.history.pushState({ file: true }, "");
-    browser.events.addEventListener("popstate", onBack);
-    browser.keys.addEventListener("keydown", onKey);
+    history.listen();
     drawActions();
     need(root(), ".file-close").focus();
     client.readFileInfo(path).then(
@@ -180,27 +175,13 @@ export function createFileSheet({ page: pageElement, root: rootElement, client, 
     shown = null;
     closing.reading?.abort();
     for (const timer of Object.values(closing.flashed)) clearTimeout(timer);
-    browser.keys.removeEventListener("keydown", onKey);
-    browser.events.removeEventListener("popstate", onBack);
-    if (popHistory && isOurs(browser.history.state)) browser.history.back();
+    history.unlisten(popHistory);
     root().hidden = true;
     root().classList.remove("is-open");
     root().replaceChildren();
     page().inert = false;
-    if (restoreFocus) returnFocus(closing);
+    if (restoreFocus) returnFocus(closing.trigger, closing.triggerKind, "data-file", closing.path);
   }
-
-  /** @param {Shown} closed */
-  function returnFocus({ trigger, triggerKind, path }) {
-    if (trigger.isConnected) {
-      trigger.focus();
-      return;
-    }
-    const same = findAll(page(), `.${triggerKind}[data-file]`).find((element) => element.getAttribute("data-file") === path);
-    (same ?? find(page(), ".output"))?.focus();
-  }
-
-  const onBack = () => close({ popHistory: false });
 
   function drawInfo() {
     const info = shown?.info;

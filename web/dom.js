@@ -1,9 +1,3 @@
-// Typed lookups of the page's own elements. The page's markup is its own, so
-// the selectors always match what it drew; the element type each lookup gives
-// is HTMLElement unless the caller's variable says it is something else (an
-// input, a button), as querySelector<E> does. Also the text boxes' fit to
-// their text. No DOM is touched on import.
-
 /**
  * @template {Element} [E=HTMLElement]
  * @param {ParentNode} root
@@ -37,6 +31,30 @@ export function findAll(root, selector) {
   /** @type {NodeListOf<E>} */
   const found = root.querySelectorAll(selector);
   return [...found];
+}
+
+/**
+ * Runs `action` on a click, the button disabled and aria-busy until it settles;
+ * a click while it runs, or while the button's data-draft is "1", does nothing.
+ * @param {HTMLButtonElement} button
+ * @param {() => Promise<unknown>} action
+ */
+export function bindBusyClick(button, action) {
+  let busy = false;
+  const setBusy = (/** @type {boolean} */ on) => {
+    busy = on;
+    button.disabled = on || button.dataset.draft === "1";
+    button.setAttribute("aria-busy", String(on));
+  };
+  button.addEventListener("click", async () => {
+    if (busy || button.dataset.draft === "1") return;
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+    }
+  });
 }
 
 /** @param {{ style: { height: string }, scrollHeight: number }} textarea */

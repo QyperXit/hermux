@@ -21,7 +21,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, existsSync
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { allAgents, homeLists, memoryStorage, recordFirstSight, recordOpened } from "../../web/home.js";
-import { LATEST_LINE_STATUSES, RECENT_IDLE_READS } from "../../server/roster";
+import { RECENT_IDLE_READS } from "../../web/activity.js";
+import { LATEST_LINE_STATUSES } from "../../server/roster";
 import { createdPanes } from "./created-panes";
 
 const ROOT = resolve(import.meta.dir, "../..");

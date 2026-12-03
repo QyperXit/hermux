@@ -770,9 +770,6 @@ button {
   background: var(--band-tool);
 }
 
-/* A question dialog's options. The row under Atomic's cursor is an ink
-   bar edge to edge with a drawn marker, never a link; boxes are drawn, filled
-   with a check when ticked, empty when not. */
 .opt {
   --opt-ink: var(--ink);
   --opt-ground: var(--face);
@@ -1462,9 +1459,6 @@ button {
   white-space: nowrap;
 }
 
-/* A picked image's chip: its thumbnail, its name and size, and the remove key,
-   which covers the chip's full height over its border like the box's own
-   buttons. */
 .attachment {
   display: flex;
   flex: none;
@@ -1552,6 +1546,7 @@ button {
   place-items: center;
   width: var(--key);
   height: var(--key);
+  /* Covers the chip's full height over its border, like the box's own buttons. */
   margin: calc(-1 * var(--hairline)) calc(-1 * var(--hairline)) calc(-1 * var(--hairline)) 0;
   padding: 0;
   border: 0;
@@ -1570,7 +1565,7 @@ button {
   background: var(--body);
 }
 
-/* The text box and the two buttons cover the field's full height, over its
+/* The text box and the three buttons cover the field's full height, over its
    border: a negative margin of one hairline. */
 .composer-box {
   display: flex;

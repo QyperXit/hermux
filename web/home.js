@@ -1,4 +1,4 @@
-import { FULL_ROWS, RECENT_ROWS } from "./activity.js";
+import { FULL_ROWS, RECENT_ROWS, seqOf } from "./activity.js";
 
 /**
  * @typedef {import("./types.js").Agent} Agent
@@ -69,8 +69,6 @@ function hasStoredBaseline(storage) {
   return false;
 }
 
-// In-memory stand-in for localStorage. The sample data (`?demo`) uses real pane
-// IDs, so the demo keeps its opened completions here, not in the real store.
 /** @returns {OpenedStore} */
 export function memoryStorage() {
   /** @type {Map<string, string>} */
@@ -96,9 +94,6 @@ function isFinished(agent, storage) {
   const opened = JSON.parse(stored);
   return typeof agent.completion_seq === "number" && (opened === null || (typeof opened === "number" && agent.completion_seq > opened));
 }
-
-/** @param {{ state_change_seq?: unknown }} agent */
-const seqOf = (agent) => (typeof agent.state_change_seq === "number" ? agent.state_change_seq : -Infinity);
 
 /**
  * @template {{ state_change_seq?: unknown }} T

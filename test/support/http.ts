@@ -10,6 +10,8 @@ const WEB = resolve(import.meta.dir, "../../web");
 
 export const ALLOWED_LOGIN = "you@example.com";
 
+export const errorCode = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code;
+
 export const HERDR_COMMANDS = ["agent list", "agent get", "agent read", "agent prompt", "agent send-keys", "pane list", "pane get", "pane read", "pane send-text", "pane send-keys", "workspace list", "tab list", "terminal session"];
 export const AGENT_LIST_COMMANDS = ["agent list", "tab list", "agent read", "pane read"];
 const SENDS = ["agent prompt", "agent send-keys", "pane send-text", "pane send-keys"];

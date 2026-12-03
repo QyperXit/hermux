@@ -14,11 +14,9 @@ import * as A10 from "./support/atomic-01010";
 import * as A26 from "./support/atomic-01026";
 import { DONE_HELPER_SHELL_SCREEN, FORK_DONE_HELPER_SHELL_SCREEN, MAIN_AGAIN_SCREEN, PAUSED_MAIN_SCREEN, PAUSED_PANEL_SCREEN, PAUSED_SHOWN_SCREEN, QUESTION_SCREEN, SHOWN_WORKING_SCREEN, TASKS_PAUSED_SCREEN, WAITING_SCREEN } from "./support/atomic-0100";
 
-const fakes: ReturnType<typeof makeFakeHerdr>[] = [];
 const stops: (() => void)[] = [];
 afterAll(() => {
   stops.splice(0).forEach((stop) => stop());
-  fakes.splice(0).forEach((fake) => fake.dispose());
 });
 
 const SHED = "w8:p1";
@@ -37,7 +35,6 @@ const agent = (pane_id: string, agent_status: string, extra: Partial<FakeAgent> 
 
 function herdrWith(config: FakeConfig) {
   const fake = makeFakeHerdr(config);
-  fakes.push(fake);
   return { fake, herdr: createHerdr(fake.bin) };
 }
 

@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { homeLists, memoryStorage } from "../web/home.js";
 import { createSession } from "../web/session.js";
 import { CONNECTING, FakeSource } from "./support/event-source";
+import { settle as flush } from "./support/fake-dom";
 
 type Tab = { id: string; label: string; number: number };
 type Agent = { pane_id: string; agent: string; agent_status: string; cwd: string; terminal_title_stripped: string; workspace_id: string; tab: Tab; state_change_seq: number; completion_seq?: number; latest_line: string };
@@ -52,8 +53,6 @@ function world() {
 type Held = { settle?: (refusal: Error | null) => void };
 
 const failure = (code: string, message: string) => Object.assign(new Error(message), { code });
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 function setup({ route = { name: "home" } as Route, visible = true, sample = false, namedIdleLines = false } = {}) {
   const herdr = world();
   const calls: string[] = [];

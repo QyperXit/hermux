@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { shellLatestLine } from "../server/latest-line";
-import { RECENT_IDLE_READS } from "../server/roster";
+import { RECENT_IDLE_READS } from "../web/activity.js";
 import type { FakeConfig } from "./fake-herdr";
 import { FORMAT_REFUSALS, FORMAT_UNSUPPORTED, OTHER_READ_FAILURES, herdrError, sorted } from "./support/http";
 import { AGENTS, ATOMIC, CONFIG, BLOCKED_ATOMIC, OUTPUTS, PI, SERVER_SHELL, SHELL_PANE, keys, pane, path, prompt, setup, without } from "./support/terminals";

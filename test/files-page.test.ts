@@ -4,10 +4,8 @@ import { FILE_HEADER } from "../web/file-rules.js";
 import { messageHtml } from "../web/history.js";
 import { readerHtml } from "../web/reader.js";
 import { createSampleClient } from "../web/sample-data.js";
+import { answering, copyKey, fileKey, hangingUntilAborted, streamingUntilAborted } from "./support/page-keys";
 
-const copyKey = (path: string) => `<button class="copy-key" type="button" data-copy="${path}" aria-label="Copy ${path}">copy</button>`;
-const fileKey = (path: string) =>
-  `<button class="file-key" type="button" data-file="${path}" aria-haspopup="dialog" aria-label="File ${path}"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>file</button>`;
 const filed = (html: string) => [...html.matchAll(/class="file-key"[^>]*data-file="([^"]*)"/g)].map(([, path]) => path);
 const viewed = (html: string) => [...html.matchAll(/class="view-key"[^>]*data-view="([^"]*)"/g)].map(([, path]) => path);
 
@@ -85,14 +83,6 @@ describe("asking the laptop for a file", () => {
   afterEach(() => {
     globalThis.fetch = realFetch;
   });
-  const answering = (answer: () => Response | Promise<Response>) => {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      return answer();
-    }) as unknown as typeof fetch;
-    return calls;
-  };
   const failure = async (read: () => Promise<unknown>) => {
     try {
       await read();
@@ -147,8 +137,7 @@ describe("asking the laptop for a file", () => {
       const error = await failure(read);
       expect([error.code, error.message]).toEqual(["unreachable", "Can't reach the laptop."]);
     }
-    globalThis.fetch = ((_url: string, init?: RequestInit) =>
-      new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))) as unknown as typeof fetch;
+    hangingUntilAborted();
     const started = performance.now();
     for (const read of [() => createHttpClient({ readTimeoutMs: 100 }).readFileInfo("/tmp/a.pdf"), () => createHttpClient({ readTimeoutMs: 100 }).readFile("/tmp/a.pdf")]) {
       const error = await failure(read);
@@ -180,15 +169,7 @@ describe("asking the laptop for a file", () => {
     expect([error.code, error.message]).toEqual(["unreachable", "Can't reach the laptop."]);
 
     const closing = new AbortController();
-    globalThis.fetch = (async (_url: string, init?: RequestInit) =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new Uint8Array([0x50, 0x4b]));
-            init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
-          },
-        }),
-      )) as unknown as typeof fetch;
+    streamingUntilAborted([0x50, 0x4b]);
     const reading = createHttpClient().readFile("/tmp/a.zip", { signal: closing.signal });
     await Bun.sleep(10);
     closing.abort();

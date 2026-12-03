@@ -1,7 +1,7 @@
 import { escapeHtml } from "./html.js";
 import { linkedRunsHtml } from "./links.js";
 import { rowKey, savedCellKey, screenCellKey } from "./pipe-table.js";
-import { sliceLine, trimEnd, trimStart } from "./screen.js";
+import { sliceLine, trimEnd, trimStart } from "./line.js";
 
 /**
  * @typedef {import("./screen.js").Run} Run

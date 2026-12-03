@@ -1,4 +1,3 @@
-// The notifier only reads; it never sends input.
 import { describeTerminal, terminalName } from "../web/terminals.js";
 import type { LiveEvent, LiveEvents } from "./events";
 import { HerdrError, type Herdr } from "./herdr";
@@ -25,7 +24,7 @@ const CONTROL_CHARS = "\\u0000-\\u001f\\u007f-\\u009f";
 const ZERO_WIDTH_CHARS = "\\u200b-\\u200d\\ufeff";
 const DIRECTION_CHARS = "\\u200e\\u200f\\u202a-\\u202e\\u2066-\\u2069";
 const UNSAFE = new RegExp(`[${CONTROL_CHARS}${ZERO_WIDTH_CHARS}${DIRECTION_CHARS}]+`, "gu");
-export function plainText(text: string, max: number) {
+export function notificationText(text: string, max: number) {
   const characters = [...text.replace(COLOUR_CODES, "").replace(UNSAFE, " ").replace(/\s+/gu, " ").trim()];
   return characters.length > max ? `${characters.slice(0, max - 1).join("").trimEnd()}…` : characters.join("");
 }
@@ -34,8 +33,8 @@ export function notificationFor(terminal: Terminal, transition: Transition): Pay
   const { folder } = describeTerminal(terminal);
   const words = WORDS[transition];
   return {
-    title: `${plainText(folder, FOLDER_MAX)} · ${plainText(terminalName(terminal), NAME_MAX)} ${words.title}`,
-    body: plainText(terminal.latest_line ?? "", BODY_MAX) || words.fallback,
+    title: `${notificationText(folder, FOLDER_MAX)} · ${notificationText(terminalName(terminal), NAME_MAX)} ${words.title}`,
+    body: notificationText(terminal.latest_line ?? "", BODY_MAX) || words.fallback,
     pane_id: terminal.pane_id,
     tag: `pane-${terminal.pane_id}`,
   };
@@ -116,5 +115,3 @@ export function createNotifier({
     },
   };
 }
-
-export type Notifier = ReturnType<typeof createNotifier>;

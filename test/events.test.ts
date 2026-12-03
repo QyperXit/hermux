@@ -10,11 +10,9 @@ import { WEB } from "./support/agents";
 const PANES = ["w1:p1", "w1:p2"];
 const fakes: FakeEvents[] = [];
 const hubs: LiveEvents[] = [];
-const herdrFakes: ReturnType<typeof makeFakeHerdr>[] = [];
 afterEach(() => hubs.splice(0).forEach((hub) => hub.stop()));
 afterAll(() => {
   fakes.forEach((fake) => fake.dispose());
-  herdrFakes.forEach((fake) => fake.dispose());
 });
 
 // The subscription to a fake herdr socket, with the panes `pane list` gives
@@ -23,7 +21,6 @@ function setup({ listen = true, panes = PANES } = {}) {
   const events = makeFakeEvents({ listen });
   fakes.push(events);
   const herdrFake = makeFakeHerdr({ shells: panes.map((pane_id) => ({ pane_id, workspace_id: "w1", tab_id: "w1:t1" })) });
-  herdrFakes.push(herdrFake);
   const herdr = createHerdr(herdrFake.bin);
   const hub = createLiveEvents({
     socketPath: events.path,

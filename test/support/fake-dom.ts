@@ -288,6 +288,39 @@ function detach(node: FakeNode) {
   if (node instanceof FakeElement) for (const element of [node, ...node.descendants()]) element.scrollLeft = element.scrollTop = 0;
 }
 
+const TAG = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/;
+const ATTRIBUTE = /([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+
+// `html` written one way, so two strings that differ only inside their tags'
+// brackets compare equal: names in lower case, attributes in name order, each
+// as name="value", and no "/" before a tag's ">". Text, character references,
+// end tags and repeated attributes stay exactly as written.
+export function markup(html: string) {
+  let written = "";
+  let at = 0;
+  while (at < html.length) {
+    const tag = TAG.exec(html.slice(at));
+    if (!tag) {
+      const next = html.indexOf("<", at + 1);
+      const end = next < 0 ? html.length : next;
+      written += html.slice(at, end);
+      at = end;
+      continue;
+    }
+    at += tag[0].length;
+    const [, closing, name, rest] = tag;
+    if (closing) {
+      written += `</${name.toLowerCase()}>`;
+      continue;
+    }
+    const attributes = [...rest.matchAll(ATTRIBUTE)]
+      .map(([, attribute, double, single, bare]) => ` ${attribute.toLowerCase()}="${double ?? single ?? bare ?? ""}"`)
+      .sort();
+    written += `<${name.toLowerCase()}${attributes.join("")}>`;
+  }
+  return written;
+}
+
 // Markup to nodes, the way a browser reads it in a tag's body: a stray end tag
 // closes the elements it ends, a void element has no end tag, and raw text
 // elements (script, textarea, …) hold text up to their end tag.
@@ -301,7 +334,7 @@ function parse(html: string, doc: FakeDocument): FakeNode[] {
   };
   let at = 0;
   while (at < html.length) {
-    const tag = /^<(\/?)([a-zA-Z][a-zA-Z0-9-]*)((?:[^>"']|"[^"]*"|'[^']*')*)>/.exec(html.slice(at));
+    const tag = TAG.exec(html.slice(at));
     if (!tag) {
       const next = html.indexOf("<", at + 1);
       const end = next < 0 ? html.length : next;
@@ -318,7 +351,7 @@ function parse(html: string, doc: FakeDocument): FakeNode[] {
       continue;
     }
     const element = new FakeElement(name, doc);
-    for (const [, attribute, double, single, bare] of rest.matchAll(/([^\s"'>\/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g)) {
+    for (const [, attribute, double, single, bare] of rest.matchAll(ATTRIBUTE)) {
       if (!element.attributes.has(attribute.toLowerCase())) element.setAttribute(attribute.toLowerCase(), decode(double ?? single ?? bare ?? ""));
     }
     append(element);
@@ -408,3 +441,5 @@ export function fakePage(html: string) {
 }
 
 export const asPageElement = (element: FakeElement) => element as unknown as HTMLElement;
+
+export const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));

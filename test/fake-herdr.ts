@@ -145,8 +145,6 @@ export function runFakeHerdr(dir: string) {
     answer = notFound(id, target);
   } else if (command === "get") {
     answer = ok({ agent, type: "agent_info" });
-  } else if (command === "read" && styled) {
-    answer = answers["read --format ansi"] ?? read();
   } else if (command === "read") {
     answer = read();
   } else {

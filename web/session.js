@@ -101,8 +101,8 @@ export function createSession({ client, openStream, timers, opened }) {
   let lookedUp = false;
   /** @type {RequestError | null} */
   let lookupError = null;
-  /** @type {{ paneId: string | null, text: string | null, error: string | null }} */
-  let output = { paneId: null, text: null, error: null };
+  /** @type {{ text: string | null, error: string | null }} */
+  let output = { text: null, error: null };
   let sending = false;
   let streaming = false;
   let visible = false;
@@ -255,7 +255,7 @@ export function createSession({ client, openStream, timers, opened }) {
     try {
       const text = await client.readOutput(paneId);
       if (route.paneId !== paneId || pushedOutputCount !== pushed) return;
-      output = { paneId, text, error: null };
+      output = { text, error: null };
     } catch (error) {
       if (route.paneId !== paneId || pushedOutputCount !== pushed) return;
       output = { ...output, error: describeError(error, "Couldn't read this agent's output.").message };
@@ -342,7 +342,7 @@ export function createSession({ client, openStream, timers, opened }) {
       }
       if (watchRequestedPane !== data.pane_id) return;
       pushedOutputCount += 1;
-      output = { paneId: route.paneId ?? null, text: data.text, error: null };
+      output = { text: data.text, error: null };
       changed("output");
       return;
     }
@@ -367,8 +367,6 @@ export function createSession({ client, openStream, timers, opened }) {
   /** @type {Set<Promise<Sent>>} */
   const keySends = new Set();
 
-  // What `choose` makes of the screen read once the keys already on their
-  // way have gone.
   /**
    * @template T
    * @param {Terminal} terminal
@@ -380,7 +378,6 @@ export function createSession({ client, openStream, timers, opened }) {
     return choose(await client.readOutput(terminal.pane_id));
   }
 
-  // `sent`, counted among the keys on their way until it settles.
   /**
    * @param {Promise<Sent>} sent
    * @returns {Promise<Sent>}
@@ -412,8 +409,6 @@ export function createSession({ client, openStream, timers, opened }) {
     }
   }
 
-  // Sends, through `send`, what `choose` picks from the screen read once the
-  // keys already on their way have gone; "unchosen" when it picks nothing.
   /**
    * @template T
    * @param {Terminal} terminal
@@ -477,7 +472,7 @@ export function createSession({ client, openStream, timers, opened }) {
         if (!workspace?.ids.includes(route.paneId)) workspace = null;
         lookedUp = false;
         lookupError = null;
-        output = { paneId: route.paneId, text: null, error: null };
+        output = { text: null, error: null };
         forgetUnlisted();
         refreshOutput();
         refreshTerminals();

@@ -1,38 +1,7 @@
 import { describe, expect, test } from "bun:test";
-import { createAttachment } from "../web/attach.js";
-import { composerHtml } from "../web/composer.js";
-import { drawTerminalControls } from "../web/controls.js";
-import { memoryStorage } from "../web/home.js";
-import { createKeyBar } from "../web/key-bar.js";
-import { attachPausedCard } from "../web/paused-card.js";
-import { attachQuestionCard } from "../web/question-card.js";
-import { readScreen } from "../web/screen.js";
-import { stripHtml } from "../web/subagent-strip.js";
-import { fakeClock } from "./support/key-bar";
-import { asPageElement, fakePage } from "./support/fake-dom";
+import { controlsScreen } from "./support/controls";
 import * as A from "./support/atomic-0100";
 import * as A10 from "./support/atomic-01010";
-
-const atomic = (status: string) => ({ pane_id: "w8:p1", kind: "atomic", status, cwd: "/home/you/garden", title: null, tab: { id: "w8:t1", label: "garden", number: 1 }, workspace: { id: "w8", label: "garden" } });
-
-function controlsScreen() {
-  const { root } = fakePage(`${stripHtml()}<div class="output" tabindex="0"></div><div class="controls">${composerHtml()}<p class="notice"></p></div>`);
-  const page = asPageElement(root);
-  const keyBar = createKeyBar({ storage: memoryStorage(), timers: fakeClock().timers });
-  keyBar.attach(page, { sendKey: () => {}, sendText: () => {}, announce: () => {} });
-  const attachment = createAttachment({
-    client: { isSample: false, uploadImage: async () => ({ path: "", name: "", size: 0 }) } as unknown as Parameters<typeof createAttachment>[0]["client"],
-    previews: { create: () => "blob:x", revoke: () => {} },
-    prepare: async (file) => ({ blob: file, name: file.name }),
-  });
-  attachment.attach(page);
-  attachQuestionCard(page, async () => {});
-  attachPausedCard(page, async () => {});
-  const draw = (status: string, screen: string) => drawTerminalControls(page, { terminal: atomic(status), sending: false, screen: readScreen(screen) }, { keyBar, attachment });
-  const shown = (selector: string) => root.querySelector(selector)!.shown;
-  const click = (selector: string) => root.querySelector(selector)!.dispatch("click", { detail: 1 });
-  return { root, draw, shown, click };
-}
 
 describe("the controls beside the subagent card", () => {
   test("the saved commands and the attach menu stay open across redraws while the card leaves the message box shown", () => {

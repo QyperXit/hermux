@@ -18,8 +18,6 @@ import { KEY_HELP, isAllowedKey } from "../web/key-grammar.js";
 import { readScreen } from "../web/screen.js";
 import { promptCovered } from "../web/subagents.js";
 
-export { isAllowedKey };
-
 const OUTPUT_LINES = 200;
 
 // herdr 0.9.5 accepts `agent prompt` and `agent send-keys` only for its built-in
@@ -77,7 +75,7 @@ const PANE_ID = /^w[0-9A-Za-z]+:p[0-9A-Za-z]+$/;
 
 export const SHELL = "shell";
 
-const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
+export const errorMessage = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 export class HerdrError extends Error {
   constructor(
@@ -87,6 +85,8 @@ export class HerdrError extends Error {
     super(message);
   }
 }
+
+export const tooBig = (what: string, maxBytes: number) => new HerdrError("payload_too_large", `That ${what} is over ${maxBytes / (1024 * 1024)} MB.`);
 
 const blockedError = (paneId: string) => new HerdrError("agent_blocked", `agent ${paneId} is blocked and requires interactive input`);
 
@@ -128,7 +128,7 @@ const isPane = (row: unknown): row is Pane => isRecord(row) && typeof row.pane_i
 const isWorkspace = (row: unknown): row is Workspace => isRecord(row) && typeof row.workspace_id === "string";
 const isTab = (row: unknown): row is Tab => isRecord(row) && typeof row.tab_id === "string";
 
-function parseJson(text: string): unknown {
+export function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {

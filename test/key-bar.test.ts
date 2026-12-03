@@ -365,11 +365,17 @@ describe("saved commands", () => {
   test("leaving the screen with it open: a later tap on whatever the page shows next is ignored, and so is a block after it", () => {
     const screen = keyBarScreen();
     open(screen);
+    const focused = screen.focused();
     screen.root.innerHTML = '<button type="button">A home row</button>';
     const homeRow = screen.root.querySelectorAll("button")[0];
+    const prevented: boolean[] = [];
+    screen.root.addEventListener("click", (event) => void prevented.push(event.defaultPrevented));
     expect(() => screen.click(homeRow)).not.toThrow();
     expect(() => screen.click(homeRow)).not.toThrow();
+    expect(prevented).toEqual([false, false]);
     expect(() => screen.keyBar.setHidden(true)).not.toThrow();
+    expect([screen.focused(), screen.root.querySelectorAll("button"), homeRow.shown]).toEqual([focused, [homeRow], true]);
+    expect([screen.sentKeys, screen.sentTexts]).toEqual([[], []]);
   });
 
   test("an empty command has no button, and the others keep sending their own text", () => {

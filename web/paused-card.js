@@ -1,4 +1,4 @@
-import { need } from "./dom.js";
+import { bindBusyClick, need } from "./dom.js";
 
 const cardHtml = () => `
       <section class="paused-card" aria-labelledby="paused-card-title" hidden>
@@ -16,29 +16,9 @@ const LISTED = "Tap the paused helper in the list to open it.";
  */
 export function attachPausedCard(screen, show) {
   need(screen, ".controls").insertAdjacentHTML("afterbegin", cardHtml());
-  /** @type {HTMLButtonElement} */
-  const button = need(screen, ".paused-card-open");
-  let showing = false;
-  const busy = (/** @type {boolean} */ on) => {
-    showing = on;
-    button.disabled = on || button.dataset.draft === "1";
-    button.setAttribute("aria-busy", String(on));
-  };
-  button.addEventListener("click", async () => {
-    if (showing || button.dataset.draft === "1") return;
-    busy(true);
-    try {
-      await show();
-    } finally {
-      busy(false);
-    }
-  });
+  bindBusyClick(need(screen, ".paused-card-open"), show);
 }
 
-// The card while only paused helpers are left: "A helper is paused ·
-// send it a message to carry on" and Show helpers, which opens /tasks; with
-// /tasks on screen its rows are the keys, and with a draft in Atomic's prompt
-// the key can't type /tasks, and the card says so.
 /**
  * @param {HTMLElement} screen the Terminal screen holding the card
  * @param {{ shown: boolean, listed: boolean, draft: boolean }} state

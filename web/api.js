@@ -1,4 +1,4 @@
-import { FILE_HEADER, MAX_FILE_BYTES } from "./file-rules.js";
+import { FILE_HEADER, MAX_FILE_BYTES, MAX_UPLOAD_BYTES } from "./file-rules.js";
 import { UPLOAD_HEADER } from "./upload-header.js";
 /**
  * @typedef {import("./types.js").Client} Client
@@ -21,11 +21,11 @@ const FRIENDLY = {
   herdr_unavailable: "The server couldn't run herdr on the laptop.",
   subscription_not_found: "The laptop doesn't have this phone's subscription. Turn notifications off and on again.",
   push_failed: "The push service didn't accept the test. Try again in a moment.",
-  payload_too_large: "Too big. The limit is 15 MB.",
+  payload_too_large: `Too big. The limit is ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB.`,
   unsupported_media_type: "Not an image the laptop can take. Use PNG, JPEG, WebP, GIF or HEIC.",
 };
 
-class ApiError extends Error {
+export class ApiError extends Error {
   /**
    * @param {string} code
    * @param {string} message
@@ -38,7 +38,7 @@ class ApiError extends Error {
 
 /**
  * @param {string} code
- * @param {string | undefined} detail
+ * @param {string} [detail]
  * @param {number} [status]
  */
 export function errorMessage(code, detail, status) {
@@ -60,6 +60,7 @@ const PICTURE_PROBLEMS = {
 export const pictureProblem = (status) => PICTURE_PROBLEMS[status] ?? `The laptop answered ${status}.`;
 
 export const LAPTOP_UNREACHABLE = "Can't reach the laptop.";
+const NO_ANSWER = "The laptop didn't answer.";
 
 /** @type {Record<number, string>} */
 const FILE_PROBLEMS = {
@@ -77,7 +78,7 @@ export const fileProblem = (status) => FILE_PROBLEMS[status] ?? `The laptop answ
  * @param {string} [fallback]
  * @returns {import("./types.js").RequestError}
  */
-export function describeError(error, fallback = "The laptop didn't answer.") {
+export function describeError(error, fallback = NO_ANSWER) {
   const code = error instanceof Error && "code" in error && typeof error.code === "string" ? error.code : "";
   return { code, message: error instanceof Error ? error.message : fallback };
 }
@@ -107,7 +108,7 @@ async function request(path, init) {
   try {
     response = await fetch(path, { cache: "no-store", ...init });
   } catch {
-    throw new ApiError("unreachable", "The laptop didn't answer.");
+    throw new ApiError("unreachable", NO_ANSWER);
   }
   /** @type {T | null} */
   const body = await response.json().catch(() => null);
@@ -129,11 +130,26 @@ const terminalPath = (paneId, action = "") => `api/terminals/${encodeURIComponen
 const READ_TIMEOUT_MS = 10_000;
 
 /**
+ * @template T
+ * @param {string} path
+ * @param {number} [timeoutMs]
+ * @returns {Promise<T>}
+ */
+const timedRead = (path, timeoutMs = READ_TIMEOUT_MS) => request(path, { signal: AbortSignal.timeout(timeoutMs) });
+
+/**
+ * @param {"POST" | "DELETE"} method
  * @param {string} path
  * @param {unknown} body
  */
-const post = (path, body) =>
-  request(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const sendJson = (method, path, body) =>
+  request(path, { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+/**
+ * @param {string} path
+ * @param {unknown} body
+ */
+const post = (path, body) => sendJson("POST", path, body);
 
 /**
  * @param {{ readTimeoutMs?: number }} [options]
@@ -145,7 +161,7 @@ export function createHttpClient({ readTimeoutMs = READ_TIMEOUT_MS } = {}) {
    * @param {string} path
    * @returns {Promise<T>}
    */
-  const read = (path) => request(path, { signal: AbortSignal.timeout(readTimeoutMs) });
+  const read = (path) => timedRead(path, readTimeoutMs);
   return {
     isSample: false,
 
@@ -156,10 +172,9 @@ export function createHttpClient({ readTimeoutMs = READ_TIMEOUT_MS } = {}) {
       return answer.agents;
     },
 
-    async listTerminals(linePanes = []) {
-      const query = linePanes.length ? `?lines=${encodeURIComponent(linePanes.join(","))}` : "";
+    async listTerminals() {
       /** @type {{ terminals: Terminal[] }} */
-      const answer = await read(`api/terminals${query}`);
+      const answer = await read("api/terminals");
       return answer.terminals;
     },
 
@@ -173,10 +188,6 @@ export function createHttpClient({ readTimeoutMs = READ_TIMEOUT_MS } = {}) {
       return answer.text;
     },
 
-    // Earlier messages from Atomic's session store, newest page first.
-    // `before` is the `before` of the previous page; `from` asks for what
-    // scrolled off the screen since the Join `from` (with `limit` at most).
-    // Agents only: a plain shell has none, and the page never asks.
     async readHistory(paneId, { before, from, limit } = {}) {
       const query = new URLSearchParams();
       if (before) query.set("before", String(before));
@@ -186,8 +197,6 @@ export function createHttpClient({ readTimeoutMs = READ_TIMEOUT_MS } = {}) {
       return read(`${terminalPath(paneId, "history")}${search ? `?${search}` : ""}`);
     },
 
-    // The tables in the Agent's latest saved messages with a row matching one
-    // of `anchors` (see `anchorOf` in table.js).
     async readSavedTables(paneId, anchors) {
       const query = new URLSearchParams(anchors.map((anchor) => ["row", anchor]));
       return read(`${terminalPath(paneId, "history")}?${query}`);
@@ -210,7 +219,7 @@ export function createHttpClient({ readTimeoutMs = READ_TIMEOUT_MS } = {}) {
     },
 
     async unwatchOutput(paneId, stream) {
-      await request(terminalPath(paneId, "watch"), { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ stream }) });
+      await sendJson("DELETE", terminalPath(paneId, "watch"), { stream });
     },
 
     // One image for the message being written. The server saves it and says
@@ -286,7 +295,7 @@ export function createPushClient() {
   return {
     async key() {
       /** @type {{ key: string }} */
-      const answer = await request("api/push/key", { signal: AbortSignal.timeout(READ_TIMEOUT_MS) });
+      const answer = await timedRead("api/push/key");
       return answer.key;
     },
     /** @param {unknown} pushSubscription */
@@ -295,7 +304,7 @@ export function createPushClient() {
     },
     /** @param {string} endpoint */
     async unsubscribe(endpoint) {
-      await request(subscription, { method: "DELETE", headers: { "content-type": "application/json" }, body: JSON.stringify({ endpoint }) });
+      await sendJson("DELETE", subscription, { endpoint });
     },
     /** @param {string} endpoint */
     async test(endpoint) {

@@ -2,8 +2,6 @@ import { CONTROL } from "./wrap.js";
 import { askQuestion, isTrustTitle, trustQuestion } from "./agent-question.js";
 import { isBlank, leading, sliceLine, trimEnd, trimStart } from "./line.js";
 
-export { sliceLine, trimEnd, trimStart };
-
 /**
  * @typedef {{ index?: number, rgb?: number[] }} Colour
  * @typedef {"code" | "accent" | "soft"} Foreground
@@ -570,11 +568,7 @@ export function wrappedParagraphs(rows) {
 }
 
 // The same wrap rule walked back from the end: row `last` with the rows it
-// wraps on from, at most MAX_JOINED_LINES in all. A row of any kind may join;
-// the walk stops at a row `stops` says is not to be joined. The Reader reads
-// paragraphs forward (`prose`); the Latest line reads the one ending at its
-// line, so a long paragraph gives its last rows and a wrap cut by the top of
-// the screen still joins.
+// wraps on from, at most MAX_JOINED_LINES in all.
 /**
  * @param {Row[]} rows
  * @param {number} last

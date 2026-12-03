@@ -1,8 +1,3 @@
-// Very large images are made smaller before they leave the phone, so an upload
-// over a poor connection stays quick. A screenshot under both limits goes up
-// untouched and stays crisp; only one with a longest side over MAX_EDGE, or
-// over MAX_PLAIN_BYTES, becomes a JPEG (its longest side capped at MAX_EDGE).
-
 export const MAX_EDGE = 2560;
 export const MAX_PLAIN_BYTES = 5 * 1024 * 1024;
 const JPEG_QUALITY = 0.9;

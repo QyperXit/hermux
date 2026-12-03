@@ -1,26 +1,15 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { Terminal } from "@xterm/headless";
 import { HerdrError, createHerdr, type Herdr, type ObserveHandlers } from "../server/herdr";
 import { OBSERVE_COLS, OBSERVE_ROWS, createWatcher, screenText, type WatchEvent, type Watcher } from "../server/watch";
 import { makeFakeHerdr } from "./fake-herdr";
 import { decoded, fullFrame, partialFrame } from "./support/frames";
-import { until } from "./support/fake-events";
+import { alive, until } from "./support/fake-events";
 import { auditCalls } from "./support/http";
 
 const ESC = "\x1b";
-const fakes: ReturnType<typeof makeFakeHerdr>[] = [];
 const watchers: Watcher[] = [];
 afterEach(() => watchers.splice(0).forEach((watcher) => watcher.stop()));
-afterAll(() => fakes.forEach((fake) => fake.dispose()));
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 describe("herdr's observe stream through the emulator", () => {
   test("scripted full and partial frames give the screen, styles and all; stop ends the stream's own process", async () => {
@@ -37,7 +26,6 @@ describe("herdr's observe stream through the emulator", () => {
         },
       },
     });
-    fakes.push(fake);
     const herdr = createHerdr(fake.bin);
     const term = new Terminal({ cols: 30, rows: 4, scrollback: 0, allowProposedApi: true });
     const seqs: number[] = [];
@@ -69,7 +57,6 @@ describe("herdr's observe stream through the emulator", () => {
       shells: [{ pane_id: "w1:p1" }, { pane_id: "w1:p2" }],
       observe: { "w1:p1": { frames: [fullFrame(["x"])], exit: 1, stderr: JSON.stringify({ error: { code: "server_unreachable", message: "down" } }) }, "w1:p2": "gone" },
     });
-    fakes.push(fake);
     const herdr = createHerdr(fake.bin);
     for (const [paneId, code] of [["w1:p1", "server_unreachable"], ["w1:p2", "pane_not_found"], ["w1:p9", "pane_not_found"]]) {
       const ends: string[] = [];

@@ -3,8 +3,8 @@ import { createHttpClient } from "../web/api.js";
 import { messageHtml } from "../web/history.js";
 import { readerHtml } from "../web/reader.js";
 import { createSampleClient } from "../web/sample-data.js";
+import { answering, copyKey, hangingUntilAborted, streamingUntilAborted } from "./support/page-keys";
 
-const copyKey = (path: string) => `<button class="copy-key" type="button" data-copy="${path}" aria-label="Copy ${path}">copy</button>`;
 const viewKey = (path: string) =>
   `<button class="view-key" type="button" data-view="${path}" aria-label="View ${path}"><svg class="icon" aria-hidden="true"><use href="#i-picture"/></svg>view</button>`;
 const viewed = (html: string) => [...html.matchAll(/class="view-key"[^>]*data-view="([^"]*)"/g)].map(([, path]) => path);
@@ -80,14 +80,6 @@ describe("asking the laptop for a picture", () => {
   afterEach(() => {
     globalThis.fetch = realFetch;
   });
-  const answering = (answer: () => Response | Promise<Response>) => {
-    const calls: { url: string; init: RequestInit | undefined }[] = [];
-    globalThis.fetch = (async (url: string, init?: RequestInit) => {
-      calls.push({ url, init });
-      return answer();
-    }) as unknown as typeof fetch;
-    return calls;
-  };
   const failure = async (path: string) => {
     try {
       await createHttpClient().readPicture(path);
@@ -133,8 +125,7 @@ describe("asking the laptop for a picture", () => {
   });
 
   test("a laptop that doesn't start answering in time reads as unreachable", async () => {
-    globalThis.fetch = ((_url: string, init?: RequestInit) =>
-      new Promise((_resolve, reject) => init?.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError"))))) as unknown as typeof fetch;
+    hangingUntilAborted();
     const started = performance.now();
     const error = await createHttpClient({ readTimeoutMs: 100 })
       .readPicture("/tmp/a.png")
@@ -175,15 +166,7 @@ describe("asking the laptop for a picture", () => {
 
   test("closing the viewer halfway through the picture stops it as before, with the browser's own abort", async () => {
     const closing = new AbortController();
-    globalThis.fetch = (async (_url: string, init?: RequestInit) =>
-      new Response(
-        new ReadableStream({
-          start(controller) {
-            controller.enqueue(new Uint8Array([0x89, 0x50]));
-            init?.signal?.addEventListener("abort", () => controller.error(init.signal?.reason));
-          },
-        }),
-      )) as unknown as typeof fetch;
+    streamingUntilAborted([0x89, 0x50]);
     const reading = createHttpClient().readPicture("/tmp/a.png", { signal: closing.signal });
     await Bun.sleep(10);
     closing.abort();

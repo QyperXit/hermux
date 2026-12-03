@@ -6,7 +6,7 @@
 // `pane.agent_status_changed` entry.
 import { homedir } from "node:os";
 import { resolve } from "node:path";
-import { isRecord } from "./herdr";
+import { errorMessage, isRecord, parseJson } from "./herdr";
 
 // The events that change what the lists show. herdr streams them without a pane.
 export const LIFECYCLE = [
@@ -43,7 +43,7 @@ export type LiveEvent =
   | { type: "change"; changed?: ChangedTerminal[]; refetch: true }
   | { type: "output"; pane_id: string };
 
-export type EventSocket = { write(text: string): void; end(): void };
+type EventSocket = { write(text: string): void; end(): void };
 export type Connect = (path: string, handlers: { data(text: string): void; close(): void }) => Promise<EventSocket>;
 
 // herdr's own socket resolution, as the CLI the server runs uses it:
@@ -54,7 +54,7 @@ export function herdrSocketPath(env: Record<string, string | undefined> = proces
   return resolve(home, ".config/herdr/herdr.sock");
 }
 
-export const connectUnix: Connect = async (path, { data, close }) => {
+const connectUnix: Connect = async (path, { data, close }) => {
   const decoder = new TextDecoder();
   let unsent = new Uint8Array(0);
   let closed = false;
@@ -174,12 +174,7 @@ export function createLiveEvents({
   }
 
   function onLine(sub: Subscription, line: string) {
-    let message: unknown;
-    try {
-      message = JSON.parse(line);
-    } catch {
-      return;
-    }
+    const message = parseJson(line);
     if (!isRecord(message)) return;
     if (message.id === sub.id) {
       if (isRecord(message.result) && message.result.type === "subscription_started" && sub === openingSub) started(sub);
@@ -219,7 +214,7 @@ export function createLiveEvents({
       if (sub.ended || stopped) return;
       sub.socket.write(`${JSON.stringify({ id: sub.id, method: "events.subscribe", params: { subscriptions } })}\n`);
     } catch (error) {
-      if (!sub.ended) console.error(`Live updates: couldn't subscribe to herdr's events (${error instanceof Error ? error.message : String(error)}). Retrying.`);
+      if (!sub.ended) console.error(`Live updates: couldn't subscribe to herdr's events (${errorMessage(error)}). Retrying.`);
       lost(sub);
     }
   }

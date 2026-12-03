@@ -9,7 +9,6 @@ export const FENCE = /^\s*(```|~~~)/;
 export const TABLE_ROW = /^\s*\|.*\|\s*$/;
 const SEPARATOR_CELL = /^:?-+:?$/;
 
-// The cells of a table row: split at every pipe that isn't escaped (\|) or inside a code span.
 /** @param {string} row */
 function cellsOf(row) {
   const inner = row.trim().slice(1);
@@ -79,7 +78,6 @@ const SPACE_AND_MARKS = /[\s*_`]/g;
 const LINK = /\[([^\]]*)\]\([^)\s]*\)/g;
 const ESCAPED_MARK = /\\([!-/:-@[-`{-~])/g;
 
-// A markdown link shows its text on screen.
 /** @param {string} text */
 export const withoutLinkTargets = (text) => text.replace(LINK, "$1");
 /** @param {string} text */

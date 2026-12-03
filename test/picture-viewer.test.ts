@@ -3,13 +3,11 @@ import { bindCopy, bindView, picturePaths } from "../web/links.js";
 import { MAX_ZOOM, clampView, createPictureViewer, swipeStep, zoomAt } from "../web/picture-viewer.js";
 import { readerHtml } from "../web/reader.js";
 import { cssRules, declarations } from "./support/css";
-import { FakeDocument, FakeEvent, asPageElement, type FakeElement } from "./support/fake-dom";
+import { FakeDocument, FakeEvent, asPageElement, settle, type FakeElement } from "./support/fake-dom";
 
 const A = "/home/you/sketches/left.png";
 const B = "/tmp/shots/middle.jpg";
 const C = "~/right.webp";
-const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
-
 class Load {
   settle!: (answer: Blob | Error) => void;
   promise: Promise<Blob>;

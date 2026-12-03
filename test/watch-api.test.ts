@@ -6,7 +6,7 @@ import { createWatcher, type Watcher } from "../server/watch";
 import { readerHtml, shellHtml } from "../web/reader.js";
 import { makeFakeHerdr } from "./fake-herdr";
 import { WEB } from "./support/agents";
-import { makeFakeEvents, until, type FakeEvents } from "./support/fake-events";
+import { alive, makeFakeEvents, until, type FakeEvents } from "./support/fake-events";
 import { fullFrame } from "./support/frames";
 import { ALLOWED_LOGIN, auditCalls } from "./support/http";
 
@@ -23,7 +23,6 @@ const STYLED = [
   `${ESC}[0m${ESC}[1m${ESC}[38;5;2myou@laptop${ESC}[0m:${ESC}[0m${ESC}[1m${ESC}[38;5;2m~/project${ESC}[0m$ `,
 ].join("\r\n");
 
-const fakes: ReturnType<typeof makeFakeHerdr>[] = [];
 const eventFakes: FakeEvents[] = [];
 const hubs: LiveEvents[] = [];
 const watchers: Watcher[] = [];
@@ -32,7 +31,6 @@ afterEach(() => {
   watchers.splice(0).forEach((watcher) => watcher.stop());
 });
 afterAll(() => {
-  fakes.forEach((fake) => fake.dispose());
   eventFakes.forEach((fake) => fake.dispose());
 });
 
@@ -47,7 +45,6 @@ async function setup() {
     ansiOutputs: { "w1:p1": STYLED, "w1:p2": `${ESC}[0m${ESC}[1mtwo${ESC}[0m` },
     observe: { "w1:p1": { frames: [fullFrame(["one"])] }, "w1:p2": { frames: [fullFrame(["two"])] } },
   });
-  fakes.push(fake);
   const socket = makeFakeEvents();
   eventFakes.push(socket);
   const real = createHerdr(fake.bin);
@@ -213,15 +210,6 @@ describe("watching a pane's output on the page's stream", () => {
     await page.reader.cancel();
   });
 });
-
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-};
 
 describe("a watch request that is still pending when its stream changes", () => {
   test("the stream closes first: nothing is watched after the grace period and no observe process is left", async () => {

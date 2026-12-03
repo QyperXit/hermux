@@ -3,21 +3,11 @@
 // store, READ-ONLY: the SQLite file is opened with `readonly: true` (SQLite's
 // SQLITE_OPEN_READONLY), and the only statements here are the SELECTs below.
 // Nothing writes, checkpoints, vacuums or locks it for writing.
-//
-// Every entry read is an indexed lookup by session_id and seq with a LIMIT
-// (the table's primary key), and so is a fork's list of segments. The
-// candidate lookup by folder reads only session_sessions, never entry_json,
-// and runs only when a pane is (re)matched or the page asks for a live
-// table's saved copy; a pane with no match is not looked up again until its
-// screen changes. A session's subagent records are read only to leave a
-// helper's own session out of a match (Earlier messages with more than one
-// session on screen, and the paused confirmation), and not again until the
-// session's last seq moves.
 import { Database } from "bun:sqlite";
 import { MAX_ANCHOR_CHARS, MAX_ANCHORS, holdsAnchor, pipeTables, withoutLinkTargets, type PipeTable } from "../web/pipe-table.js";
 import { plainText } from "../web/screen.js";
 import { CONTROL, matchKey } from "../web/wrap.js";
-import { HerdrError, isRecord, type Agent, type Herdr } from "./herdr";
+import { HerdrError, isRecord, parseJson, type Agent, type Herdr } from "./herdr";
 
 export const STORE_RETRY_MS = 30_000;
 const DEFAULT_PAGE = 30;
@@ -41,7 +31,7 @@ export type HistoryPage =
   | { history: { session: string; messages: Message[]; before: number | null; join?: number } }
   | { history: null; reason: "no_match" | "ambiguous" | "unavailable" };
 
-export type HistoryQuery = { before?: number; limit?: number; from?: number };
+type HistoryQuery = { before?: number; limit?: number; from?: number };
 
 // The tables in the latest saved messages of the folder's latest sessions that
 // have a row with one of the asked anchors (see `anchorOf` in web/table.js).
@@ -142,14 +132,9 @@ export function openSessionStore(path: string) {
     children: (sessionId: string): unknown[] =>
       db.query(CHILDREN_SQL).all(sessionId, CHILD_RECORD, MAX_CHILD_RECORDS).flatMap((row) => {
         if (!isRecord(row) || typeof row.json !== "string") return [];
-        try {
-          const entry: unknown = JSON.parse(row.json);
-          return isRecord(entry) && entry.customType === "subagent-child" && isRecord(entry.data) ? [entry.data] : [];
-        } catch {
-          return [];
-        }
+        const entry = parseJson(row.json);
+        return isRecord(entry) && entry.customType === "subagent-child" && isRecord(entry.data) ? [entry.data] : [];
       }),
-    close: () => db.close(),
   };
 }
 
@@ -196,12 +181,7 @@ function toolSummary(args: unknown): string {
 }
 
 function toMessage(seq: number, json: string): Message | null {
-  let entry: unknown;
-  try {
-    entry = JSON.parse(json);
-  } catch {
-    return null;
-  }
+  const entry = parseJson(json);
   const message = isRecord(entry) ? entry.message : undefined;
   if (!isRecord(message)) return null;
   const { role, content } = message;
@@ -365,7 +345,6 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     return found[0];
   }
 
-  // A session's own helper records, read again only when its last seq moves.
   function ownOf(s: SessionStore, session: string): Record<string, unknown>[] {
     const lastSeq = s.lastSeq(session);
     if (lastSeq === null) return [];
@@ -384,11 +363,11 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
   // screen names it as its helper in its own records; a fork, which no one
   // names, stays.
   function withoutNamedHelpers(s: SessionStore, shown: string[]): string[] {
-    const onScreen = new Set(shown);
+    const shownSet = new Set(shown);
     const namesAsHelper = (namer: string, session: string) => ownOf(s, namer).some((record) => record.childSessionId === session);
     const isNamedHelper = (session: string) => {
       const parent = s.parentOf(session);
-      if (parent !== null) return onScreen.has(parent) && namesAsHelper(parent, session);
+      if (parent !== null) return shownSet.has(parent) && namesAsHelper(parent, session);
       return shown.some((other) => other !== session && namesAsHelper(other, session));
     };
     return shown.filter((session) => !isNamedHelper(session));

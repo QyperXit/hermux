@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createApp } from "../../server/app";
@@ -12,6 +12,8 @@ const folders: string[] = [];
 export const removeUploadFolders = () => folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true }));
 
 export type Bytes = Uint8Array<ArrayBuffer>;
+
+export const mode = (path: string) => statSync(path).mode & 0o777;
 
 const bytesOf = (head: number[], size: number): Bytes => Uint8Array.from({ length: size }, (_, index) => head[index] ?? index % 251);
 const text = (value: string) => [...value].map((char) => char.charCodeAt(0));

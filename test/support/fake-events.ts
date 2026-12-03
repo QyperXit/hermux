@@ -94,3 +94,12 @@ export async function until(ok: () => boolean, ms = 2_000, what = "the condition
     await Bun.sleep(5);
   }
 }
+
+export const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+};

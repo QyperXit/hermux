@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { latestLine, readLatest } from "../server/latest-line";
+import { latestLine, readLook } from "../server/latest-line";
 import { answerKeys, takesTypedAnswer } from "../web/agent-question.js";
 import { readerParts } from "../web/reader.js";
 import { plainText, readScreen } from "../web/screen.js";
@@ -120,9 +120,11 @@ describe("a waiting subagent", () => {
   });
 
   test("its agent's Latest line names it and its question", () => {
-    expect(readLatest(A.WAITING_SCREEN)).toEqual({ line: "asker needs you: Which roof should the shed get?", waiting: true });
+    const asking = readLook(A.WAITING_SCREEN);
+    expect({ line: asking.line, waiting: asking.waiting }).toEqual({ line: "asker needs you: Which roof should the shed get?", waiting: true });
     expect(latestLine(A.NARROW_WAITING_SCREEN)).toBe("asker needs you: Hooks on the door?");
-    expect(readLatest(A.RETRY_SCREEN)).toEqual({ line: "launched", waiting: false });
+    const launched = readLook(A.RETRY_SCREEN);
+    expect({ line: launched.line, waiting: launched.waiting }).toEqual({ line: "launched", waiting: false });
   });
 });
 

@@ -1,46 +1,17 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createApp } from "../server/app";
 import { createHerdr } from "../server/herdr";
-import { MAX_PICTURE_BYTES, createPictures, type Pictures } from "../server/pictures";
+import { MAX_PICTURE_BYTES, createPictures } from "../server/pictures";
 import { WEB } from "./support/agents";
-import { ALLOWED_LOGIN } from "./support/http";
+import { ALLOWED_LOGIN, errorCode } from "./support/http";
+import { makeLaptopFolders, removeAfterTests, serve } from "./support/laptop-files";
 import { image, type Bytes } from "./support/uploads";
 
-const folders: string[] = [];
-afterAll(() => folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true })));
-
-type Options = { login?: string | null; site?: string; method?: string };
-const errorCode = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code;
-
-function serve(pictures: Pictures) {
-  const app = createApp({ herdr: createHerdr("/nonexistent/herdr"), allowedLogin: ALLOWED_LOGIN, webRoot: WEB, pictures });
-  const request = (query: string, { login = ALLOWED_LOGIN, site, method = "GET" }: Options = {}) => {
-    const headers = new Headers();
-    if (login !== null) headers.set("Tailscale-User-Login", login);
-    if (site !== undefined) headers.set("sec-fetch-site", site);
-    return app(new Request(`http://127.0.0.1:8787/api/pictures${query}`, { method, headers }));
-  };
-  return { app, request, get: (path: string, options?: Options) => request(`?path=${encodeURIComponent(path)}`, options) };
-}
-
 function makePictures() {
-  const scratch = mkdtempSync(join(tmpdir(), "pictures-test-"));
-  folders.push(scratch);
-  const home = join(scratch, "home");
-  const tmp = join(scratch, "tmp");
-  const outside = join(scratch, "outside");
-  for (const dir of [home, tmp, outside]) mkdirSync(dir);
-  const served = serve(createPictures({ home, tmp }));
-  const put = (path: string, bytes: Bytes | string = image.png()) => {
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(path, bytes);
-    return path;
-  };
-  const listing = () => readdirSync(scratch, { recursive: true }).map(String).sort();
-  return { scratch, home, tmp, outside, put, listing, ...served };
+  const folders = makeLaptopFolders("pictures-test-", () => image.png());
+  return { ...folders, ...serve("pictures", { pictures: createPictures({ home: folders.home, tmp: folders.tmp }) }) };
 }
 
 const expectRefused = async (response: Response, status: number, code: string, label: unknown = "") => {
@@ -123,7 +94,7 @@ describe("what a path may be", () => {
     const linkedHome = join(scratch, "linked-home");
     mkdirSync(realHome);
     symlinkSync(realHome, linkedHome);
-    const { get } = serve(createPictures({ home: linkedHome, tmp: join(scratch, "tmp") }));
+    const { get } = serve("pictures", { pictures: createPictures({ home: linkedHome, tmp: join(scratch, "tmp") }) });
     put(join(realHome, "sketch.png"));
     for (const path of [join(linkedHome, "sketch.png"), join(realHome, "sketch.png"), "~/sketch.png"]) expect([path, (await get(path)).status]).toEqual([path, 200]);
     for (const path of [join(linkedHome, "missing.png"), join(realHome, "missing.png")]) await expectRefused(await get(path), 404, "picture_not_found", path);
@@ -279,8 +250,8 @@ describe("what is sent back", () => {
 describe("the real /tmp", () => {
   test("by default /tmp is allowed, and a hidden folder in it is not", async () => {
     const dir = mkdtempSync("/tmp/pictures-real-");
-    folders.push(dir);
-    const { get } = serve(createPictures());
+    removeAfterTests(dir);
+    const { get } = serve("pictures", { pictures: createPictures() });
     const bytes = image.webp(70);
     writeFileSync(join(dir, "sketch.webp"), bytes);
     mkdirSync(join(dir, ".hid"));

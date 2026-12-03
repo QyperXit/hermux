@@ -1,12 +1,12 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { createPushStore, parseSubscription } from "../server/push-store";
 import { makePush, removePushFolders, subscription } from "./support/push";
+import { mode } from "./support/uploads";
 
 afterAll(removePushFolders);
 
-const mode = (path: string) => statSync(path).mode & 0o777;
 const ROOT = resolve(import.meta.dir, "..");
 
 describe("the VAPID keys", () => {

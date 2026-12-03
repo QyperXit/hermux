@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { bellHtml, createNotifications, keyBytes, keysHtml, looksLikeBrave, statusLine, type Browser } from "../web/notifications.js";
 import type { View } from "../web/notifications.js";
+import { markup } from "./support/fake-dom";
 import { setup } from "./support/notifications";
 
 describe("the states", () => {
@@ -256,19 +257,19 @@ describe("?demo", () => {
 
 describe("the panel's words and keys", () => {
   const view = (change: Partial<View>): View => ({ status: "off", busy: false, message: "", error: false, demo: false, ...change });
-  const toggle = (html: string) => html.match(/<button class="act notify-toggle"[^>]*>[^<]*<\/button>/)?.[0] ?? "";
+  const toggle = (html: string) => markup(html).match(/<button [^>]*class="act notify-toggle"[^>]*>[^<]*<\/button>/)?.[0] ?? "";
 
   test("off: a Turn on key that works, no Send test", () => {
     const html = keysHtml(view({ status: "off" }));
-    expect(toggle(html)).toBe('<button class="act notify-toggle" type="button" data-action="enable">Turn on</button>');
+    expect(toggle(html)).toBe(markup('<button class="act notify-toggle" type="button" data-action="enable">Turn on</button>'));
     expect(statusLine(view({ status: "off" }))).toBe("Off. Turn on to get a notice when an agent needs you or finishes.");
     expect(html).not.toContain("Send test");
   });
 
   test("on: a Turn off key and a Send test key, both working", () => {
     const html = keysHtml(view({ status: "on" }));
-    expect(toggle(html)).toBe('<button class="act notify-toggle" type="button" data-action="disable">Turn off</button>');
-    expect(html).toContain('<button class="act notify-test" type="button" data-action="test">Send test</button>');
+    expect(toggle(html)).toBe(markup('<button class="act notify-toggle" type="button" data-action="disable">Turn off</button>'));
+    expect(markup(html)).toContain(markup('<button class="act notify-test" type="button" data-action="test">Send test</button>'));
     expect(statusLine(view({ status: "on" }))).toStartWith("On. This phone gets a notice");
   });
 

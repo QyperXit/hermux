@@ -1,5 +1,4 @@
-// The server stamps each copy of this file with the app shell's version and files
-// (server/app-shell.ts). The version is a hash of the files, so a changed file is
+// The shell's version is a hash of its files, so a changed file is
 // a new worker. It installs beside the old one and waits; the next open of the
 // app hands over to it and reloads once, and its activation deletes the older
 // caches.
@@ -32,7 +31,8 @@ import { terminalHref } from "./routes.js";
 export const CACHE_PREFIX = "agents-shell-";
 export const SKIP_WAITING = "skip-waiting";
 
-// The server replaces this with the shell's version and files.
+// server/app-shell.ts replaces the first __SHELL__ in this file, double quotes
+// included, with the shell's version and files.
 const STAMP = /** @type {unknown} */ ("__SHELL__");
 
 /**
@@ -47,7 +47,7 @@ const isShell = (value) =>
  * @param {string} scope
  * @param {Set<string>} shellUrls
  */
-export function shellKey(request, scope, shellUrls) {
+function shellKey(request, scope, shellUrls) {
   if (request.method !== "GET") return null;
   const url = new URL(request.url);
   const base = new URL(scope);

@@ -709,3 +709,6 @@ export const RETRY_SUMMARY_SCREEN = [
   "\u001b[0m\u001b[38;2;0;255;255m──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────\u001b[0m",
   "\u001b[0m\u001b[38;5;242mesc to interrupt\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
 ].join("\n");
+
+// The key the reader draws for the paused helper "scribe" under the /tasks cursor.
+export const SCRIBE_TASK_KEY = '<button class="task-open is-cursor" type="button" data-task="0" data-task-name="scribe">';

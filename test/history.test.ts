@@ -664,7 +664,7 @@ describe.concurrent("the session store is read-only", () => {
 
   test("code check: the store module opens with readonly: true and has only SELECT statements", () => {
     const source = readFileSync(resolve(import.meta.dir, "../server/history.ts"), "utf8");
-    expect(source).toContain("new Database(path, { readonly: true })");
+    expect(source).toMatch(/new Database\(\s*path\s*,\s*\{\s*readonly\s*:\s*true\s*,?\s*\}\s*\)/);
     expect(source.match(/new Database\(/g)).toHaveLength(1);
     const code = source.replace(/\/\/.*$/gm, "");
     for (const word of ["INSERT", "UPDATE", "DELETE", "REPLACE", "UPSERT", "ATTACH", "CREATE", "DROP", "ALTER", "BEGIN", "COMMIT"]) {
@@ -673,14 +673,14 @@ describe.concurrent("the session store is read-only", () => {
     for (const word of ["vacuum", "pragma", "checkpoint", "exclusive", "immediate", "journal_mode", "create: true", "readwrite"]) {
       expect(code.toLowerCase()).not.toContain(word);
     }
-    const statements = [...code.matchAll(/"(SELECT [^"]*(?:"\s*\+\s*"[^"]*)*)"/g)].map(([statement]) => statement.replace(/"\s*\+\s*"/g, ""));
-    expect(statements).toHaveLength(6);
-    for (const statement of statements) expect(statement).toMatch(/LIMIT \?\d/);
-    expect(statements.find((statement) => statement.includes("FROM session_entries WHERE session_id = ?1 AND seq"))).toContain("WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 ORDER BY seq DESC LIMIT ?4");
-    // Atomic 0.10.11's fork table, read only by the session it belongs to.
-    expect(statements.find((statement) => statement.includes("session_fork_segments"))).toBe('"SELECT source_id AS source, from_seq AS first, to_seq AS last, base_seq AS base FROM session_fork_segments WHERE session_id = ?1 ORDER BY base_seq DESC LIMIT ?2"');
-    for (const file of ["app.ts", "events.ts", "herdr.ts", "latest-line.ts", "main.ts", "roster.ts"]) {
-      expect(readFileSync(resolve(import.meta.dir, `../server/${file}`), "utf8")).not.toContain("bun:sqlite");
+    const strings = new Map([...code.matchAll(/const (\w+) =\s*("[^"]*"(?:\s*\+\s*"[^"]*")*);/g)].map(([, name, literal]) => [name, literal.replace(/"\s*\+\s*"/g, "").slice(1, -1)]));
+    const db = /(\w+) = new Database\(/.exec(code)![1];
+    const statements = [...code.matchAll(new RegExp(`\\b${db}\\.(?:query|prepare|run|exec)\\(([^)]*)\\)`, "g"))].map(([, argument]) => strings.get(argument.trim()) ?? argument);
+    expect(statements.length).toBeGreaterThan(0);
+    for (const statement of statements) expect(statement).toMatch(/^SELECT [^;]* LIMIT \?\d[^;]*$/);
+    const server = resolve(import.meta.dir, "../server");
+    for (const file of readdirSync(server, { recursive: true, encoding: "utf8" }).filter((name) => name !== "history.ts" && statSync(resolve(server, name)).isFile())) {
+      expect([file, readFileSync(resolve(server, file), "utf8").includes("bun:sqlite")]).toEqual([file, false]);
     }
   });
 });

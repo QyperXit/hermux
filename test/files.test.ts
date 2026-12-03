@@ -1,55 +1,21 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdirSync, mkdtempSync, statSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { createApp } from "../server/app";
-import { attachmentHeader, createFiles, type Files } from "../server/files";
+import { attachmentHeader, createFiles } from "../server/files";
 import { createHerdr } from "../server/herdr";
 import { FILE_HEADER, MAX_FILE_BYTES } from "../web/file-rules.js";
 import { WEB } from "./support/agents";
-import { ALLOWED_LOGIN } from "./support/http";
+import { ALLOWED_LOGIN, errorCode } from "./support/http";
+import { makeLaptopFolders, removeAfterTests, serve } from "./support/laptop-files";
 import { image, type Bytes } from "./support/uploads";
 
-const folders: string[] = [];
-afterAll(() => folders.splice(0).forEach((folder) => rmSync(folder, { recursive: true, force: true })));
-
-type Options = { login?: string | null; site?: string; method?: string; header?: string | null; info?: boolean };
-const errorCode = async (response: Response) => ((await response.json()) as { error: { code: string } }).error.code;
 const PDF = new TextEncoder().encode("%PDF-1.7\n%\u00e2\u00e3\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n");
 const ZIP = Uint8Array.from([0x50, 0x4b, 0x03, 0x04, 20, 0, 0, 0, 8, 0, ...Array.from({ length: 54 }, (_, index) => index)]);
 
-function serve(files: Files) {
-  const app = createApp({ herdr: createHerdr("/nonexistent/herdr"), allowedLogin: ALLOWED_LOGIN, webRoot: WEB, files });
-  const request = (query: string, { login = ALLOWED_LOGIN, site, method = "GET", header = "1", info = false }: Options = {}) => {
-    const headers = new Headers();
-    if (login !== null) headers.set("Tailscale-User-Login", login);
-    if (site !== undefined) headers.set("sec-fetch-site", site);
-    if (header !== null) headers.set(FILE_HEADER, header);
-    return app(new Request(`http://127.0.0.1:8787/api/files${info ? "/info" : ""}${query}`, { method, headers }));
-  };
-  return {
-    app,
-    request,
-    get: (path: string, options?: Options) => request(`?path=${encodeURIComponent(path)}`, options),
-    info: (path: string, options?: Options) => request(`?path=${encodeURIComponent(path)}`, { ...options, info: true }),
-  };
-}
-
 function makeFiles() {
-  const scratch = mkdtempSync(join(tmpdir(), "files-test-"));
-  folders.push(scratch);
-  const home = join(scratch, "home");
-  const tmp = join(scratch, "tmp");
-  const outside = join(scratch, "outside");
-  for (const dir of [home, tmp, outside]) mkdirSync(dir);
-  const served = serve(createFiles({ home, tmp }));
-  const put = (path: string, bytes: Bytes | string = PDF) => {
-    mkdirSync(join(path, ".."), { recursive: true });
-    writeFileSync(path, bytes);
-    return path;
-  };
-  const listing = () => readdirSync(scratch, { recursive: true }).map(String).sort();
-  return { scratch, home, tmp, outside, put, listing, ...served };
+  const folders = makeLaptopFolders("files-test-", () => PDF);
+  return { ...folders, ...serve("files", { files: createFiles({ home: folders.home, tmp: folders.tmp }) }) };
 }
 
 const expectRefused = async (response: Response, status: number, code: string, label: unknown = "") => {
@@ -366,8 +332,8 @@ describe("the info lookup", () => {
 describe("the real /tmp", () => {
   test("by default /tmp is allowed, and a hidden folder in it is not", async () => {
     const dir = mkdtempSync("/tmp/files-real-");
-    folders.push(dir);
-    const { get } = serve(createFiles());
+    removeAfterTests(dir);
+    const { get } = serve("files", { files: createFiles() });
     writeFileSync(join(dir, "invoice.pdf"), PDF);
     mkdirSync(join(dir, ".hid"));
     writeFileSync(join(dir, ".hid", "x.pdf"), PDF);

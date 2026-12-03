@@ -5,6 +5,7 @@ import { readerParts } from "../web/reader.js";
 import { readScreen } from "../web/screen.js";
 import { mayHidePaused, pausedHelpers, stepToTask, taskRows, waitingSubagent } from "../web/subagents.js";
 import * as A from "./support/atomic-01010";
+import { markup } from "./support/fake-dom";
 
 const questionOf = (text: string) => readScreen(text).question;
 const optionsOf = (text: string) => questionOf(text)?.options.map(({ number, label, selected, role }) => `${selected ? "∀" : " "}${number} ${role} ${label}`);
@@ -133,7 +134,7 @@ describe("helpers on Atomic 0.10.10", () => {
     expect(readLook(A.TASKS_PAUSED_SCREEN).paused).toEqual({ names: ["scribe"] });
     expect(stepToTask(screen, { name: "scribe", row: 0 })).toEqual({ keys: ["enter"], then: { sent: "enter" } });
     const parts = readerParts(A.TASKS_PAUSED_SCREEN).join("");
-    expect(parts).toContain('<button class="task-open is-cursor" type="button" data-task="0" data-task-name="scribe">');
+    expect(markup(parts)).toContain(markup(A.SCRIBE_TASK_KEY));
   });
 
   test("/tasks with its cursor on a waiting helper keeps it Needs you", () => {

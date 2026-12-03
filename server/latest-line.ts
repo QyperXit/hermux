@@ -80,7 +80,7 @@ const tidied = (line: string) => line.replace(EXPAND, "").replace(RUNNING_TOOL, 
 // drew its banner and notices are skipped, a tool row is never joined to
 // another row, and the expand hint and a running tool's time are dropped.
 export function latestLine(text: string): string | null {
-  return readLatest(text).line;
+  return readLook(text).line;
 }
 
 function lineOf({ rows, chromeStart, question, atomic0990 }: Screen, waiting: Waiting | null): string | null {
@@ -99,16 +99,11 @@ function lineOf({ rows, chromeStart, question, atomic0990 }: Screen, waiting: Wa
   return null;
 }
 
-// The Latest line, and whether the screen shows a subagent of Atomic 0.10
-// waiting for an answer: its agent needs you while herdr says it works.
-export function readLatest(text: string): { line: string | null; waiting: boolean } {
-  const { line, waiting } = readLook(text);
-  return { line, waiting };
-}
-
-// The same, the helpers it shows paused with nothing else at work (its
-// agent is paused while herdr says it works), and whether it may hide a
-// paused helper that only Atomic's saved session can confirm.
+// The Latest line, whether the screen shows a subagent of Atomic 0.10
+// waiting for an answer (its agent needs you while herdr says it works),
+// the helpers it shows paused with nothing else at work (its agent is
+// paused while herdr says it works), and whether it may hide a paused
+// helper that only Atomic's saved session can confirm.
 export function readLook(text: string): { line: string | null; waiting: boolean; paused: Paused | null; unlisted: boolean } {
   const screen = readScreen(text);
   const waiting = waitingSubagent(screen);

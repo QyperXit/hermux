@@ -4,7 +4,7 @@ import { keysHtml, statusLine } from "./notifications.js";
 
 /**
  * @typedef {ReturnType<typeof import("./notifications.js").createNotifications>} Notifications
- * @typedef {{ addEventListener(type: "keydown", listener: (event: KeyboardEvent) => void): void, removeEventListener(type: "keydown", listener: (event: KeyboardEvent) => void): void }} KeyEvents
+ * @typedef {import("./dialog.js").KeyEvents} KeyEvents
  */
 
 const PANEL = `

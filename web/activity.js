@@ -6,3 +6,6 @@ export const FULL_ROWS = 3;
 // usually has every line.
 const FINISHED_IDLE_SPARE_READS = 3;
 export const RECENT_IDLE_READS = RECENT_ROWS + FINISHED_IDLE_SPARE_READS;
+
+/** @param {{ state_change_seq?: unknown }} agent */
+export const seqOf = (agent) => (typeof agent.state_change_seq === "number" ? agent.state_change_seq : -Infinity);

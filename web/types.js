@@ -46,11 +46,16 @@
  * @typedef {object} Client
  * @property {boolean} isSample
  * @property {(linePanes?: string[]) => Promise<Agent[]>} listAgents
- * @property {(linePanes?: string[]) => Promise<Terminal[]>} listTerminals
+ * @property {() => Promise<Terminal[]>} listTerminals
  * @property {(workspaceId: string) => Promise<{ workspace: { id: string, label: string | null }, terminals: Terminal[] }>} listWorkspaceTerminals
  * @property {(paneId: string) => Promise<string>} readOutput
  * @property {(paneId: string, query?: { before?: number | null, from?: number, limit?: number }) => Promise<HistoryPage>} readHistory
+ *   Earlier messages from Atomic's session store, newest page first. `before` is the
+ *   previous page's `before`; `from` asks for what scrolled off the screen since the
+ *   Join `from` (at most `limit`). Agents only: a plain shell has none.
  * @property {(paneId: string, anchors: string[]) => Promise<SavedTables>} readSavedTables
+ *   The tables in the Agent's latest saved messages with a row matching one of
+ *   `anchors` (see `anchorOf` in table.js).
  * @property {(paneId: string, text: string, kind: string) => Promise<void>} sendPrompt
  * @property {(paneId: string, keys: string[], kind: string) => Promise<void>} sendKeys
  * @property {(paneId: string, stream: string) => Promise<void>} watchOutput

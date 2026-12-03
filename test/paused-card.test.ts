@@ -1,24 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { createAttachment } from "../web/attach.js";
-import { composerHtml } from "../web/composer.js";
-import { drawTerminalControls } from "../web/controls.js";
 import { calmLine, homeLists, memoryStorage, summaryLine } from "../web/home.js";
-import { createKeyBar } from "../web/key-bar.js";
-import { attachPausedCard } from "../web/paused-card.js";
-import { attachQuestionCard } from "../web/question-card.js";
 import { readerParts } from "../web/reader.js";
 import { activityRowsHtml, allRowHtml } from "../web/rows.js";
-import { readScreen } from "../web/screen.js";
-import { stripHtml } from "../web/subagent-strip.js";
 import { STATE_WORDS } from "../web/terminals.js";
 import type { Agent } from "../web/types.js";
+import { controlsScreen as drawnControls } from "./support/controls";
 import { cssRules, declarations } from "./support/css";
-import { asPageElement, fakePage } from "./support/fake-dom";
-import { fakeClock } from "./support/key-bar";
+import { settle as flush } from "./support/fake-dom";
 import * as A from "./support/atomic-0100";
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-const atomic = (status: string) => ({ pane_id: "w8:p1", kind: "atomic", status, cwd: "/home/you/garden", title: null, tab: { id: "w8:t1", label: "garden", number: 1 }, workspace: { id: "w8", label: "garden" } });
 const agent = (pane_id: string, agent_status: string, extra: Partial<Agent> = {}): Agent => ({
   pane_id,
   agent: "atomic",
@@ -30,20 +20,8 @@ const agent = (pane_id: string, agent_status: string, extra: Partial<Agent> = {}
 });
 
 function controlsScreen() {
-  const { root } = fakePage(`${stripHtml()}<div class="output" tabindex="0"></div><div class="controls">${composerHtml()}<p class="notice"></p></div>`);
-  const page = asPageElement(root);
-  const keyBar = createKeyBar({ storage: memoryStorage(), timers: fakeClock().timers });
-  keyBar.attach(page, { sendKey: () => {}, sendText: () => {}, announce: () => {} });
-  const attachment = createAttachment({
-    client: { isSample: false, uploadImage: async () => ({ path: "", name: "", size: 0 }) } as unknown as Parameters<typeof createAttachment>[0]["client"],
-    previews: { create: () => "blob:x", revoke: () => {} },
-    prepare: async (file) => ({ blob: file, name: file.name }),
-  });
-  attachment.attach(page);
   const opened: (() => void)[] = [];
-  attachQuestionCard(page, async () => {});
-  attachPausedCard(page, () => new Promise<void>((resolve) => opened.push(resolve)));
-  const draw = (status: string, screen: string) => drawTerminalControls(page, { terminal: atomic(status), sending: false, screen: readScreen(screen) }, { keyBar, attachment });
+  const { root, draw } = drawnControls({ openPaused: () => new Promise<void>((resolve) => opened.push(resolve)) });
   const card = () => root.querySelector(".paused-card")!;
   const show = () => root.querySelector(".paused-card-open")!;
   return { root, draw, card, show, opened };
@@ -56,7 +34,7 @@ describe("an agent with only paused helpers (sketch left, \"Paused, quietly\")",
     expect(mark).toMatchObject({ "border-radius": "0", "box-shadow": "none" });
     expect(mark.background).toContain("var(--ink-soft)");
     expect(JSON.stringify(mark)).not.toContain("signal");
-    expect(cssRules.some((rule) => rule.selectors.includes('.lamp[data-status="paused"]'))).toBe(true);
+    expect(declarations('.lamp[data-status="paused"]')).toMatchObject(mark);
   });
 
   test("sits in Activity, not the Inbox, with its line quiet, and the summary counts it apart from working", () => {

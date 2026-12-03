@@ -1,4 +1,4 @@
-import { errorMessage } from "./api.js";
+import { LAPTOP_UNREACHABLE, errorMessage } from "./api.js";
 import { describe } from "./home.js";
 import { escapeHtml, icon } from "./html.js";
 
@@ -175,7 +175,7 @@ export function lineErrorText(row) {
 }
 
 /** @param {string} text */
-const quietLineHtml = (text) => `<span class="row-meta">${escapeHtml(text)}</span>`;
+export const quietLineHtml = (text) => `<span class="row-meta">${escapeHtml(text)}</span>`;
 
 /** @param {{ latest_line_error?: LineError }} row */
 export const lineErrorHtml = (row) => {
@@ -207,5 +207,5 @@ export function closesOnSwipe({ dy, ms }) {
 
 /** @param {RequestError} error */
 export function retryingText({ code, message }) {
-  return `${code === "unreachable" || !message ? "Can't reach the laptop." : message} Retrying…`;
+  return `${code === "unreachable" || !message ? LAPTOP_UNREACHABLE : message} Retrying…`;
 }

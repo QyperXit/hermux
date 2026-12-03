@@ -5,11 +5,10 @@ import { readScreen } from "../web/screen.js";
 import { attachSubagentStrip, drawSubagentStrip, stripHtml } from "../web/subagent-strip.js";
 import { shownAgent, waitingSubagent } from "../web/subagents.js";
 import { cssRules, declarations } from "./support/css";
-import { asPageElement, fakePage } from "./support/fake-dom";
+import { asPageElement, fakePage, settle as flush } from "./support/fake-dom";
 import { keyBarScreen } from "./support/key-bar";
 import * as A from "./support/atomic-0100";
 
-const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 const waitingOf = (screen: string) => waitingSubagent(readScreen(screen));
 
 function cardScreen() {

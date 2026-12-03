@@ -15,7 +15,7 @@ import {
   saveBar,
   saveCommands,
 } from "../web/keys.js";
-import { isAllowedKey } from "../server/herdr";
+import { isAllowedKey } from "../web/key-grammar.js";
 import { REFUSED_KEYS, VALID_KEYS } from "./support/key-grammar";
 
 test("the bar defaults to the v1 keys and Ctrl X, and the answer keys stay apart from it", () => {

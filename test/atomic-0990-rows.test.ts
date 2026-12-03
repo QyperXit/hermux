@@ -5,6 +5,7 @@ import { plainText, readScreen } from "../web/screen.js";
 import * as Atomic0990 from "./support/atomic-0990";
 import { COLLAPSED_SCREEN, COMPACTED_SCREEN, MODEL_SCREEN, START_SCREEN, SUBAGENT_SCREEN } from "./support/atomic-0990-rows";
 import { ASK_SCREEN } from "./support/atomic-0990-question";
+import { markup } from "./support/fake-dom";
 
 const bandOf = (html: string) => /^<div class="band band-(you|tool)">/.exec(html)?.[1] ?? null;
 const text = (html: string) => html.replace(/<button class="copy-key".*?<\/button>/g, "").replace(/<[^>]+>/g, "");
@@ -37,11 +38,11 @@ describe("Atomic 0.9.90's own rows on the Live screen", () => {
 
   test("a message Atomic 0.9.90 wrapped to the pane is joined again where it wrapped; an older Atomic's rows stay apart", () => {
     const you = readerParts(SUBAGENT_SCREEN).find((part) => part.startsWith(`<div class="band band-you">`))!;
-    expect(you).toBe(
-      `<div class="band band-you"><p class="p">First use the read tool on notes.md. Then launch exactly one subagent (the subagent tool, any general-purpose agent, haiku model if you can choose) with the task: run the bash command &#39;sleep 25; echo shed-ok&#39; and report its output. Wait for it, then reply only: done.</p></div>`,
+    expect(markup(you)).toBe(
+      markup(`<div class="band band-you"><p class="p">First use the read tool on notes.md. Then launch exactly one subagent (the subagent tool, any general-purpose agent, haiku model if you can choose) with the task: run the bash command &#39;sleep 25; echo shed-ok&#39; and report its output. Wait for it, then reply only: done.</p></div>`),
     );
     const older = ["\u001b[48;2;30;46;30m Please run the whole test suite and then tell me which of the checks are failing now\u001b[0m", "\u001b[48;2;30;46;30m and why.\u001b[0m", "", "─".repeat(40), "❯", "─".repeat(40), "(anthropic) claude-opus-5-5 medium • ~/projects/shed"].join("\n");
-    expect(readerParts(older)[0]).toBe(`<div class="band band-you"><p class="p">Please run the whole test suite and then tell me which of the checks are failing now</p><p class="p">and why.</p></div>`);
+    expect(markup(readerParts(older)[0])).toBe(markup(`<div class="band band-you"><p class="p">Please run the whole test suite and then tell me which of the checks are failing now</p><p class="p">and why.</p></div>`));
   });
 
   test("the question box's screen counts as Atomic 0.9.90's: the user's message over it is the Message Band", () => {
