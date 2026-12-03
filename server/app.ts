@@ -39,6 +39,7 @@ const STATUS: Record<string, number> = {
   workspace_not_found: 404,
   method_not_allowed: 405,
   agent_blocked: 409,
+  prompt_not_on_screen: 409,
   terminal_changed: 409,
   not_an_agent: 409,
   payload_too_large: 413,

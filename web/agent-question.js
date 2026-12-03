@@ -35,7 +35,7 @@ const ASK_HINT = /^ {2}(?:↑↓(?: select)?|type(?: a note)?) · \S.*$/;
 const BOX_TOP = /^╭─+╮$/;
 const BOX_SIDE = /^│ .* │$/;
 const BOX_BOTTOM = /^╰─+╯$/;
-const HEADING = /^\s*∀ Questions · .+ · \d+(?:s|m \d+s|h \d+m)$/;
+const HEADING = /^\s*∀ Questions · \S.*$/;
 // A questionnaire's steps over its question, the current one's count at the
 // right: "Size ── Roof ── Extras ── Review   2/3", on Review "1/3 answered".
 const STEPS = /^(\S.* ── .*?) {2,}(\d+)\/(\d+)( answered)?$/;
@@ -49,6 +49,8 @@ const INNER_RULE = /^─{8,}$/;
 // A preview box drawn to the right of the options, from its edge on.
 const PREVIEW = / {2,}[┌│└]/;
 const UNDRAWN = /^\s*(?:Notes: n add notes|\(\d+\/\d+\))$/;
+// The notes row under a preview box, which can sit beside the last option's rows.
+const NOTES = /^\s*Notes: \S/;
 
 /** @param {Line} line */
 const isSoft = (line) => line.runs.every((run) => !run.text.trim() || run.cls.split(" ").includes("a-soft"));
@@ -131,7 +133,7 @@ function askBody(inner, caret, width, notes) {
       paragraph = null;
       return;
     }
-    if (option && leading(line) >= option.indent) {
+    if (option && leading(line) >= option.indent && !(preview && NOTES.test(text))) {
       (isSoft(line) ? option.descriptions : option.labels).push(text.trim());
       option.caret ||= caret[n + 1];
       return;

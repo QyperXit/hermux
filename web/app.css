@@ -1811,6 +1811,13 @@ button {
   font-size: var(--text-m);
 }
 
+.prompt-note {
+  margin: 0;
+  font-size: var(--text-s);
+  line-height: var(--leading-output);
+  color: var(--ink-soft);
+}
+
 .question-card,
 .paused-card {
   display: grid;

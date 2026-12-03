@@ -1,5 +1,5 @@
 import { CURSOR_MARK, isCursorMark, movesTo } from "./agent-question.js";
-import { AGENT_RULE, FOOTER, PROMPT, RUN_LIST_MORE, focusedRuns } from "./screen.js";
+import { AGENT_RULE, FOOTER, PROMPT, RUN_LIST_MORE, focusedRuns, isRule, isUsage } from "./screen.js";
 
 /**
  * @typedef {import("./screen.js").Screen} Screen
@@ -27,14 +27,16 @@ const NEEDS_INPUT = / · ↓ \d+ agents? · (\d+) needs input\b/;
 const TASKS_TITLE = /^ Tasks {2}\S/;
 const TASKS_WAITING = new RegExp(String.raw`^ (?:${CURSOR_MARK}| ) ◆ (\S+)`);
 // A subagent's call in the main chat while it waits: " ! Agent(asker · ‹task›)"
-// (since 0.10.3 "◆ Agent(") over "   ⎿  Needs input · ‹its question›".
+// (since 0.10.3 "◆ Agent(") over "   ⎿  Needs input · ‹its question›" (since
+// 0.10.20 with " (ctrl+o to expand)" after it).
 const AGENT_CALL = /^ [!◆] Agent\((\S+) · /;
-const NEEDS_INPUT_ROW = /^ {3}⎿ {2}Needs input · (\S.*?)\s*$/;
+const NEEDS_INPUT_ROW = /^ {3}⎿ {2}Needs input · (\S.*?)(?: \(ctrl\+o to expand\))?\s*$/;
 const LIST_CLOSED = "Atomic's list of agents changed while moving to that agent. Check the screen and try again.";
 const DRAFT = "Atomic's prompt has a draft in it, so the arrow keys won't reach its list of agents. Send or clear it first.";
 // The prompt with nothing typed: empty, or a placeholder naming the subagent on screen.
 const EMPTY_PROMPT = /^\s*❯\s*(?:(?:Message|Answer) @\S+…|Message @\S+ to wake it…|Paused · send to continue|Stopped · send to resume)?\s*$/;
-// Main's turn over, "∀ Snorkeled for 1s · ↓ 35 tokens", and its footer at rest
+// Main's turn over, "∀ Snorkeled for 1s · ↓ 35 tokens" (or, on a session
+// Atomic 0.10.26 has just restored, no turn line at all), and its footer at rest
 // ("esc to interrupt · …" while it works); with no panel rows left the footer
 // ends "· /tasks to see subagents · ? keys".
 const ENDED_TURN = /^\s*∀ \p{Lu}[\p{L}'-]* for \d+(?:s|m \d+s|h \d+m)(?: · [↑↓] [\d.]+[kmbtKMB]? tokens)?\s*$/u;
@@ -191,7 +193,15 @@ function onlyPaused(rows) {
 }
 
 /** @param {Screen} screen */
-const turnEnded = (screen) => ENDED_TURN.test(screen.rows[screen.chromeStart]?.text ?? "");
+const turnEnded = (screen) => {
+  const first = screen.rows[screen.chromeStart]?.text ?? "";
+  return ENDED_TURN.test(first) || isUsage(first);
+};
+
+// A panel Atomic 0.10.26 draws between its prompt box's rules in the
+// prompt's place (/usage, /model, /settings, /resume), its key hint last:
+// "↑↓ scroll · r refresh · esc cancel". Text sent then goes into the panel.
+const PANEL_HINT = /(?:^| · )esc cancel(?: · |$)/;
 
 /** @param {Screen} screen */
 function tasksPaused(screen) {
@@ -289,6 +299,21 @@ export function stepToTask(screen, target, progress = { sent: null }) {
   if (from === target.row) return { keys: ["enter"], then: { sent: "enter" } };
   if (progress.sent === "moves") return from === progress.from ? { wait: true } : { refused: TASKS_CHANGED };
   return { keys: movesTo(from, target.row), then: { sent: "moves", from } };
+}
+
+// Whether such a panel is on screen where Atomic's prompt would be: under
+// the last usage line (and the blank row /resume leaves), between two
+// rules, no ❯ row, its key hint over the lower rule and the footer under
+// that. Never with a question or /tasks.
+/** @param {Screen} screen */
+export function promptCovered({ rows, question, list }) {
+  if (question || list) return false;
+  const usage = rows.reduce((found, row, i) => (isUsage(row.text) ? i : found), -1);
+  const top = usage >= 0 && !rows[usage + 1]?.text.trim() ? usage + 2 : usage + 1;
+  if (usage < 0 || !isRule(rows[top]?.text ?? "")) return false;
+  const bottom = rows.findIndex((row, i) => i > top && isRule(row.text));
+  const panel = rows.slice(top + 1, bottom);
+  return bottom > top + 1 && panel.every((row) => !PROMPT.test(row.text)) && PANEL_HINT.test(panel[panel.length - 1].text.trim()) && FOOTER.test(rows[bottom + 1]?.text ?? "");
 }
 
 /**

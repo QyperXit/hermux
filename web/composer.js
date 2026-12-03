@@ -25,21 +25,26 @@ export const composerHtml = () => `
           <button class="saved-edit" type="button" aria-label="Edit saved commands" aria-controls="commands-editor">Edit</button>
         </div>
       </form>
-      <p class="blocked-note" hidden><span class="lamp" data-status="blocked" aria-hidden="true"></span><span>Waiting for your answer. Read the question above, then pick with the keys.</span></p>`;
+      <p class="blocked-note" hidden><span class="lamp" data-status="blocked" aria-hidden="true"></span><span>Waiting for your answer. Read the question above, then pick with the keys.</span></p>
+      <p class="prompt-note" hidden>Atomic's prompt isn't on screen: a panel is open in its place, and a message would go into it. Esc on the key row closes the panel.</p>`;
 
 // The message box never answers a question by accident: hidden while a
 // question is on the screen (`asked`) or the agent is blocked, unless
 // `answering`: the question's own typing field is open, and the box, without
 // attach and "/", types into it. A waiting subagent's card (`card`) leaves
-// the main prompt free, so the box stays. `target` is whoever is on screen.
+// the main prompt free, so the box stays. While a panel covers Atomic's
+// prompt (`covered`) the box hides and a line says why. `target` is whoever
+// is on screen.
 /**
  * @param {HTMLElement} screen the Terminal screen holding the composer
- * @param {{ target: string, sending: boolean, blocked: boolean, asked?: boolean, answering?: boolean, card?: boolean }} state
+ * @param {{ target: string, sending: boolean, blocked: boolean, asked?: boolean, answering?: boolean, card?: boolean, covered?: boolean }} state
  * @returns {boolean} whether "/" and attach are hidden: the box is hidden, or it types into a question
  */
-export function drawComposer(screen, { target, sending, blocked, asked = false, answering = false, card = false }) {
+export function drawComposer(screen, { target, sending, blocked, asked = false, answering = false, card = false, covered = false }) {
   const typing = (blocked || asked) && answering;
-  const hidden = !typing && (asked || (blocked && !card));
+  const waits = !typing && (asked || (blocked && !card));
+  const uncovered = !typing && !waits && covered;
+  const hidden = waits || uncovered;
   const message = `Message ${target}`;
   /** @type {HTMLTextAreaElement} */
   const field = need(screen, "#message");
@@ -54,6 +59,7 @@ export function drawComposer(screen, { target, sending, blocked, asked = false, 
   need(screen, ".composer").hidden = hidden;
   need(screen, ".attach").hidden = typing;
   need(screen, ".slash").hidden = typing;
-  need(screen, ".blocked-note").hidden = !hidden;
+  need(screen, ".blocked-note").hidden = !waits;
+  need(screen, ".prompt-note").hidden = !uncovered;
   return hidden || typing;
 }

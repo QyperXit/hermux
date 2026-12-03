@@ -11,6 +11,7 @@ import { until } from "./support/fake-events";
 import { addEntries, bumpLastSeq, makeStore, type Entry } from "./support/session-store";
 import { FOOTER } from "./support/screens";
 import * as A10 from "./support/atomic-01010";
+import * as A26 from "./support/atomic-01026";
 import { DONE_HELPER_SHELL_SCREEN, FORK_DONE_HELPER_SHELL_SCREEN, MAIN_AGAIN_SCREEN, PAUSED_MAIN_SCREEN, PAUSED_PANEL_SCREEN, PAUSED_SHOWN_SCREEN, QUESTION_SCREEN, SHOWN_WORKING_SCREEN, TASKS_PAUSED_SCREEN, WAITING_SCREEN } from "./support/atomic-0100";
 
 const fakes: ReturnType<typeof makeFakeHerdr>[] = [];
@@ -375,6 +376,24 @@ describe("a paused helper Atomic lists nowhere, confirmed by its saved session",
       const offScreen = { id: "other", cwd: CWD, entries: [...owned("other", [child("o:0", "asker", "terminal", { childSessionId: "asker-own", terminalStatus: "ok" })]), words("assistant", "Something long that is not on this screen at all, said much earlier.")] };
       const unnamed = rosterWith(makeStore([main(LAUNCHED.filter((entry) => (entry.data as Entry).agent !== "asker")), helper("asker-own"), offScreen]), A10.PAUSED_MAIN_SCREEN);
       expect((await status(unnamed.roster))[0][0]).toBe("working");
+    });
+  });
+
+  describe("Atomic 0.10.26: restarted with `atomic -c`, the helper restored paused and no turn line on screen", () => {
+    const RESTARTED = "The scribe has been launched on the canal story and I am not waiting.";
+    const main = (records: Entry[]) => ({ id: "main", cwd: CWD, header: { version: 4, id: "main", cwd: CWD }, entries: [words("user", "Launch the scribe and don't wait."), ...owned("main", records), words("assistant", RESTARTED)] });
+    const LAUNCHED = child("s:0", "scribe", "running", { childSessionId: "scribe-own" });
+
+    test("the saved session confirms the paused helper: paused, named from the store", async () => {
+      const { roster } = rosterWith(makeStore([main([LAUNCHED, child("s:0", "scribe", "running", { childSessionId: "scribe-own", pausedByUser: true })])]), A26.RESTARTED_PAUSED_SCREEN);
+      expect(await status(roster)).toEqual([["paused", "scribe is paused · send to continue"]]);
+    });
+
+    test("without a paused record, or with no store, it stays working", async () => {
+      const unpaused = rosterWith(makeStore([main([LAUNCHED])]), A26.RESTARTED_PAUSED_SCREEN);
+      expect((await status(unpaused.roster))[0]).toEqual(["working", "Recovered interrupted work: showed 1 background result"]);
+      const none = rosterWith(null, A26.RESTARTED_PAUSED_SCREEN);
+      expect((await status(none.roster))[0][0]).toBe("working");
     });
   });
 

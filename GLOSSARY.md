@@ -31,7 +31,7 @@ What the Terminal shows right now, streamed from herdr and redrawn as it changes
 _Avoid_: output (in prose), viewport, scrollback
 
 **Earlier messages**:
-An Agent's older messages from its Session, loaded page by page above the Live screen as you scroll up. Shells have none.
+An Agent's older messages from its Session, loaded page by page above the Live screen as you scroll up; a forked Session's run on into the history it shares with the Session it was forked from. Shells have none.
 _Avoid_: history (in prose), scrollback, backlog
 
 **Join**:
@@ -55,7 +55,7 @@ A helper agent an Agent on Atomic 0.10 starts. Atomic lists its subagents in its
 _Avoid_: workflow, child, worker (that is one subagent's name)
 
 **Paused**:
-An Agent on Atomic 0.10 whose only unfinished Subagents are ones you paused (Esc on a shown Subagent) and whose own turn is over. herdr still calls it working; hermux reads it from main's screen, or when Atomic lists the helper nowhere, from its saved session, and shows "‖ Paused" in Activity, quietly: no lamp, no Inbox, no Notification. A message to the paused Subagent carries it on.
+An Agent on Atomic 0.10 whose only unfinished Subagents are ones you paused (Esc on a shown Subagent) and whose own turn is over, as it is too when `atomic -c` restores a Session with a Subagent paused. herdr still calls it working; hermux reads it from main's screen, or when Atomic lists the helper nowhere, from its saved session, and shows "‖ Paused" in Activity, quietly: no lamp, no Inbox, no Notification. A message to the paused Subagent carries it on.
 _Avoid_: stopped (Atomic's word for a Subagent ended for good), idle, stuck
 
 **Paused card**:

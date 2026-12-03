@@ -6,7 +6,9 @@ import { STORE_RETRY_MS, createHistory, openSessionStore, type SessionStore } fr
 import { historyHtml } from "../web/history.js";
 import type { FakeAgent } from "./fake-herdr";
 import { makeHarness } from "./support/http";
-import { CWD, addEntries, addSession, makeStore, type Entry } from "./support/session-store";
+import { CWD, addEntries, addSession, makeStore, type Entry, type Session } from "./support/session-store";
+import { FORK_LONG_TEXT, HELPER_ANSWER_TEXT } from "./support/atomic-01026";
+import { HARBOR_ASKER, HARBOR_MAIN, QUAY_FORK, QUAY_PARENT, QUAY_SEGMENTS } from "./support/atomic-01026-store";
 
 const PANE = "w8:p1";
 const OTHER = "w8:p2";
@@ -542,6 +544,107 @@ describe.concurrent("saved tables for a live table", () => {
   });
 });
 
+describe.concurrent("Atomic 0.10.26: a fork shares its parent's history", () => {
+  const QUAY = QUAY_FORK.cwd;
+  const quay = { agents: [agent(PANE, QUAY)] };
+  type Page = { history: { session: string; before: number | null; messages: { seq: number; partial?: true; blocks: { text?: string }[] }[] } | null; reason?: string };
+  async function everyPage(get: ReturnType<typeof setup>["get"], limit: number) {
+    const pages: Page[] = [];
+    let before: number | null | undefined;
+    do {
+      const { body } = await get(historyPath(PANE, `?limit=${limit}${before ? `&before=${before}` : ""}`));
+      pages.push(body);
+      before = body.history?.before;
+    } while (before && pages.length < 100);
+    const messages = [...pages].reverse().flatMap((page) => page.history?.messages ?? []);
+    return { pages, sessions: [...new Set(pages.map((page) => page.history?.session ?? page.reason))], seqs: messages.map((message) => message.seq), texts: messages.map((message) => message.blocks[0]?.text ?? "") };
+  }
+  const textOf = (entry: Entry) => ((entry.message as { content: { text?: string }[] }).content[0]?.text ?? "");
+  const messagesOf = (session: Session) =>
+    session.entries.flatMap((entry, i) => (entry.type === "message" && ["user", "assistant"].includes((entry.message as { role: string }).role) ? [{ seq: (session.firstSeq ?? 1) + i, text: textOf(entry) }] : []));
+  // The fork as Atomic shows it: the parent's seqs 1-19, then its own.
+  const FORK_VIEW = [...messagesOf(QUAY_PARENT), ...messagesOf(QUAY_FORK)];
+
+  test("Earlier messages page past the fork point to the start, every message once and in order, at any page size", async () => {
+    const { get } = setup({ store: makeStore([QUAY_PARENT, QUAY_FORK], { segments: QUAY_SEGMENTS }), screens: { [PANE]: FORK_LONG_TEXT }, ...quay });
+    for (const limit of [30, 5, 2, 1]) {
+      const read = await everyPage(get, limit);
+      expect(read.sessions).toEqual(["quay-fork"]);
+      expect(read.seqs).toEqual(FORK_VIEW.filter((message) => message.seq <= read.seqs.at(-1)!).map((message) => message.seq));
+      expect(read.seqs.slice(0, 2)).toEqual([5, 6]);
+      expect(read.texts[0]).toBe("Reply with exactly this sentence and nothing else: The quay holds seven iron bollards painted green last spring.");
+      expect(read.pages.at(-1)!.history!.before).toBeNull();
+    }
+  });
+
+  test("a fork of a fork reads each run of its history from the session that stores it, under its own seqs", async () => {
+    // As Atomic stores a real fork of a fork: the second fork skips two of its parent's own rows.
+    const said = (role: "user" | "assistant", value: string): Entry => ({ type: "message", message: { role, content: [{ type: "text", text: value }] } });
+    const leaf: Session = { id: "quay-leaf", cwd: QUAY, header: { version: 4, id: "quay-leaf", cwd: QUAY, parentSessionId: "quay-fork" }, firstSeq: 26, entries: [{ type: "custom" }, said("user", "In the leaf, which lamp was lit first on the breakwater?"), said("assistant", "In the leaf the green lamp on the breakwater was lit first, before the red one.")] };
+    const segments = [...QUAY_SEGMENTS, { session: "quay-leaf", source: "quay-parent", from: 1, to: 19, base: 0 }, { session: "quay-leaf", source: "quay-fork", from: 22, to: 27, base: 19 }];
+    const { get } = setup({ store: makeStore([QUAY_PARENT, QUAY_FORK, leaf], { segments }), screens: { [PANE]: screenOf("In the leaf the green lamp on the breakwater was lit first, before the red one.") }, ...quay });
+    const read = await everyPage(get, 4);
+    expect(read.sessions).toEqual(["quay-leaf"]);
+    expect(read.seqs).toEqual([5, 6, 8, 9, 11, 12, 14, 15, 17, 18, 20, 22, 23, 25, 27]);
+    expect(read.texts.slice(10)).toEqual([
+      "In the fork the ferry timetable was pinned beside the chandlery door.",
+      "Print the whole numbers from 300 to 530, one per line, as plain text, nothing else.",
+      expect.stringMatching(/^300\n301\n/),
+      "Reply with exactly this sentence and nothing else: Later the fork heard the foghorn sound twice across the estuary.",
+      "In the leaf, which lamp was lit first on the breakwater?",
+    ]);
+  });
+
+  test("a new fork with nothing said yet matches its parent, by the parent's own words; the fork never matches by words it only shares", async () => {
+    const fresh = { ...QUAY_FORK, entries: QUAY_FORK.entries.slice(0, 1) };
+    const { get } = setup({ store: makeStore([QUAY_PARENT, fresh], { segments: QUAY_SEGMENTS }), screens: { [PANE]: screenOf("The lamp on the east pier was relit after eleven dark years.") }, ...quay });
+    const read = await everyPage(get, 30);
+    expect(read.sessions).toEqual(["quay-parent"]);
+    expect(read.seqs).toEqual([5, 6, 8, 9, 11, 12, 14, 15, 17]);
+  });
+
+  test("a store from before Atomic 0.10.11, with no fork table, reads as before", async () => {
+    const { get } = setup({ store: makeStore([QUAY_PARENT]), screens: { [PANE]: screenOf("The lamp on the east pier was relit after eleven dark years.") }, ...quay });
+    expect((await everyPage(get, 3)).seqs).toEqual([5, 6, 8, 9, 11, 12, 14, 15, 17]);
+  });
+
+  test("saved table cells are read through the fork's segments too", async () => {
+    const TABLE = "| Bollard | Colour |\n|---|---|\n| North | Green |\n| South | Red |";
+    const parent = { ...QUAY_PARENT, cwd: "/home/you/elsewhere", entries: [...QUAY_PARENT.entries.slice(0, 17), { type: "message", message: { role: "assistant", content: [{ type: "text", text: `Here.\n\n${TABLE}` }] } }, ...QUAY_PARENT.entries.slice(18)] };
+    const { get } = setup({ store: makeStore([parent, QUAY_FORK], { segments: QUAY_SEGMENTS }), screens: { [PANE]: FORK_LONG_TEXT }, ...quay });
+    const { body } = await get(historyPath(PANE, `?${new URLSearchParams([["row", "North Green"]])}`));
+    expect(body).toEqual({ tables: [{ header: ["Bollard", "Colour"], rows: [["North", "Green"], ["South", "Red"]] }] });
+  });
+});
+
+describe.concurrent("Atomic 0.10.26: a finished helper's answer on main's screen", () => {
+  const HARBOR = HARBOR_MAIN.cwd;
+  test("main's Earlier messages: the helper's own session, which main names as its helper, is left out", async () => {
+    const { get } = setup({ store: makeStore([HARBOR_MAIN, HARBOR_ASKER]), screens: { [PANE]: HELPER_ANSWER_TEXT }, agents: [agent(PANE, HARBOR)] });
+    const { body } = await get(historyPath(PANE));
+    expect(body.history?.session).toBe("harbor-main");
+    expect(body.history.messages.map((message: { seq: number; partial?: true }) => [message.seq, message.partial])).toEqual([[126, true]]);
+  });
+
+  test("a pane matched to the helper while its chat was shown matches main again once main's screen only quotes it", async () => {
+    const { get, setScreens } = setup({ store: makeStore([HARBOR_MAIN, HARBOR_ASKER]), screens: { [PANE]: screenOf("Answer: User declined to answer questions.") }, agents: [agent(PANE, HARBOR)] });
+    expect((await get(historyPath(PANE))).body.history?.session).toBe("harbor-asker");
+    setScreens({ [PANE]: HELPER_ANSWER_TEXT });
+    expect((await get(historyPath(PANE))).body.history?.session).toBe("harbor-main");
+  });
+
+  test("a pane showing the helper's own chat still matches the helper", async () => {
+    const { get } = setup({ store: makeStore([HARBOR_MAIN, HARBOR_ASKER]), screens: { [PANE]: screenOf("Answer: User declined to answer questions.") }, agents: [agent(PANE, HARBOR)] });
+    expect((await get(historyPath(PANE))).body.history?.session).toBe("harbor-asker");
+  });
+
+  test("two sessions on screen that don't name each other stay ambiguous", async () => {
+    const other = { ...HARBOR_ASKER, id: "harbor-other", internal: 0, header: { version: 4, id: "harbor-other", cwd: HARBOR } };
+    const { get } = setup({ store: makeStore([{ ...HARBOR_MAIN, entries: HARBOR_MAIN.entries.filter((entry) => entry.customType !== "subagent-child") }, HARBOR_ASKER, other]), screens: { [PANE]: HELPER_ANSWER_TEXT }, agents: [agent(PANE, HARBOR)] });
+    expect((await get(historyPath(PANE))).body).toEqual({ history: null, reason: "ambiguous" });
+  });
+});
+
 describe.concurrent("the session store is read-only", () => {
   test("the store is opened read-only: a write through its handle fails, and the file never changes", async () => {
     const store = makeStore([numberedSession("s1", 30)]);
@@ -571,9 +674,11 @@ describe.concurrent("the session store is read-only", () => {
       expect(code.toLowerCase()).not.toContain(word);
     }
     const statements = [...code.matchAll(/"(SELECT [^"]*(?:"\s*\+\s*"[^"]*)*)"/g)].map(([statement]) => statement.replace(/"\s*\+\s*"/g, ""));
-    expect(statements).toHaveLength(5);
+    expect(statements).toHaveLength(6);
     for (const statement of statements) expect(statement).toMatch(/LIMIT \?\d/);
-    expect(statements.find((statement) => statement.includes("session_entries"))).toContain("WHERE session_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3");
+    expect(statements.find((statement) => statement.includes("FROM session_entries WHERE session_id = ?1 AND seq"))).toContain("WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 ORDER BY seq DESC LIMIT ?4");
+    // Atomic 0.10.11's fork table, read only by the session it belongs to.
+    expect(statements.find((statement) => statement.includes("session_fork_segments"))).toBe('"SELECT source_id AS source, from_seq AS first, to_seq AS last, base_seq AS base FROM session_fork_segments WHERE session_id = ?1 ORDER BY base_seq DESC LIMIT ?2"');
     for (const file of ["app.ts", "events.ts", "herdr.ts", "latest-line.ts", "main.ts", "roster.ts"]) {
       expect(readFileSync(resolve(import.meta.dir, `../server/${file}`), "utf8")).not.toContain("bun:sqlite");
     }

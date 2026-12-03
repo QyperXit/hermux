@@ -41,7 +41,9 @@ const NOTICE = /^\s*(?:Model: \S+\/\S+(?: {2}\S+)?|⚛ Context cleared\b.*)$/;
 const LOGO = /[█░▙▟▛▜]/;
 const LOGO_TOP = /[█▙▟] .*\bAtomic v\d+\.\d+\.\d+$/;
 const BANNER_LIST = /^\[\w[\w ]*\]$/;
-const BANNER_ROW = /^(?:Update Available|New version \S+ is available\b.*|Changelog: .*|Warning: .*)$/;
+const BANNER_ROW = /^(?:Update Available|New version \S+ is available\b.*|Changelog: .*)$/;
+// A warning wraps on a narrow pane; its rows run to the next rule or blank row.
+const WARNING = /^Warning: /;
 // A running tool's ticking time, and the expand hint after a row.
 const RUNNING_TOOL = /^(\s*∀ \S.*\)) · \d+(?:s|m \d+s|h \d+m)$/;
 const EXPAND = /\s+\(ctrl\+o to expand\)$/;
@@ -56,12 +58,15 @@ function afterBanner(rows: Row[]): number {
   const top = rows.findIndex((row) => LOGO_TOP.test(row.text));
   if (top < 0) return 0;
   let list = false;
+  let warning = false;
   let i = top;
   for (; i < rows.length; i++) {
     const text = rows[i].text.trim();
-    if (!text) list = false;
+    if (!text) list = warning = false;
     else if (BANNER_LIST.test(text)) list = true;
-    else if (!list && !LOGO.test(text) && !isRule(text) && !BANNER_ROW.test(text)) break;
+    else if (isRule(text)) warning = false;
+    else if (WARNING.test(text)) warning = true;
+    else if (!list && !warning && !LOGO.test(text) && !BANNER_ROW.test(text)) break;
   }
   return i;
 }

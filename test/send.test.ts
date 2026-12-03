@@ -8,6 +8,7 @@ import { REFUSED_KEYS, REPRESENTATIVE_KEYS } from "./support/key-grammar";
 import * as Q from "./support/atomic-0990-question";
 import * as A from "./support/atomic-0100";
 import * as A10 from "./support/atomic-01010";
+import * as A26 from "./support/atomic-01026";
 import { AGENTS, ATOMIC, CONFIG, BLOCKED_ATOMIC, PI, SHELLS, SHELL_PANE, keys, pane, path, prompt, setup, without } from "./support/terminals";
 
 type Call = string[];
@@ -23,6 +24,9 @@ type Target = {
   recheck: Call;
   // What herdr runs for a message and for keys.
   message: (text: string) => Call[];
+  // What herdr runs between the re-check and the message while the pane is idle:
+  // an Atomic-style agent's screen is read for a panel over its prompt.
+  before: Call[];
   keys: (list: string[]) => Call[];
   // The same pane now running another kind than the page saw.
   changed: FakeConfig;
@@ -35,6 +39,7 @@ const TARGETS: Target[] = [
     kind: "pi",
     recheck: ["agent", "get", PI],
     message: (text) => [["agent", "prompt", PI, text]],
+    before: [],
     keys: (list) => [["agent", "send-keys", PI, ...list]],
     changed: { ...CONFIG, agents: AGENTS.map((agent) => (agent.pane_id === PI ? { ...agent, agent: "atomic" } : agent)) },
   },
@@ -44,6 +49,7 @@ const TARGETS: Target[] = [
     kind: "atomic",
     recheck: ["agent", "get", ATOMIC],
     message: (text) => [["pane", "send-text", ATOMIC, paste(text)], ["pane", "send-keys", ATOMIC, "enter"]],
+    before: [screenRead(ATOMIC)],
     keys: (list) => [["pane", "send-keys", ATOMIC, ...list]],
     changed: { ...CONFIG, agents: AGENTS.map((agent) => (agent.pane_id === ATOMIC ? { ...agent, agent: "claude" } : agent)) },
   },
@@ -53,6 +59,7 @@ const TARGETS: Target[] = [
     kind: "shell",
     recheck: ["pane", "get", SHELL_PANE],
     message: (text) => [["pane", "send-text", SHELL_PANE, text], ["pane", "send-keys", SHELL_PANE, "enter"]],
+    before: [],
     keys: (list) => [["pane", "send-keys", SHELL_PANE, ...list]],
     changed: { ...CONFIG, agents: [...AGENTS, { ...SHELLS[0], agent: "atomic", agent_status: "idle", state_change_seq: 1 }], shells: SHELLS.slice(1) },
   },
@@ -84,7 +91,7 @@ describe.concurrent("messages", () => {
         const response = await request("POST", ...prompt(target.pane, text, target.kind));
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ ok: true });
-        expect(calls()).toEqual([target.recheck, ...target.message(text)]);
+        expect(calls()).toEqual([target.recheck, ...target.before, ...target.message(text)]);
       });
     }
   }
@@ -128,7 +135,7 @@ describe.concurrent("messages", () => {
       const { error } = await response.json();
       expect(error.code).toBe("enter_not_sent");
       expect(error.message).toContain(`pane ${target.pane} not found`);
-      expect(calls()).toEqual([target.recheck, ...target.message("typed once")]);
+      expect(calls()).toEqual([target.recheck, ...target.before, ...target.message("typed once")]);
     });
 
     test(`${target.name}: if the text fails, Enter is not sent`, async () => {
@@ -136,7 +143,7 @@ describe.concurrent("messages", () => {
       const response = await request("POST", ...prompt(target.pane, "hi", target.kind));
       expect(response.status).toBe(502);
       expect(await response.json()).toEqual({ error: { code: "pane_send_failed", message: "pty closed" } });
-      expect(calls()).toEqual([target.recheck, target.message("hi")[0]]);
+      expect(calls()).toEqual([target.recheck, ...target.before, target.message("hi")[0]]);
     });
   }
 
@@ -157,7 +164,7 @@ describe.concurrent("messages", () => {
     } finally {
       sleep.mockRestore();
     }
-    expect(fake.calls()).toEqual([["agent", "get", ATOMIC], ["pane", "send-text", ATOMIC, paste("waits")], ["pane", "send-keys", ATOMIC, "enter"]]);
+    expect(fake.calls()).toEqual([["agent", "get", ATOMIC], screenRead(ATOMIC), ["pane", "send-text", ATOMIC, paste("waits")], ["pane", "send-keys", ATOMIC, "enter"]]);
     auditCalls(fake.calls());
     fake.dispose();
   });
@@ -244,7 +251,7 @@ describe.concurrent("the pane is re-checked just before every send", () => {
       expect((await request("POST", ...prompt(target.pane, "first", target.kind))).status).toBe(200);
       fake.setConfig(target.changed);
       expect(await sendBoth(request, target.pane, target.kind)).toEqual([[409, "terminal_changed"], [409, "terminal_changed"]]);
-      expect(calls()).toEqual([target.recheck, ...target.message("first"), target.recheck, target.recheck]);
+      expect(calls()).toEqual([target.recheck, ...target.before, ...target.message("first"), target.recheck, target.recheck]);
     });
 
     for (const other of TARGETS.filter((candidate) => candidate.kind !== target.kind)) {
@@ -303,7 +310,7 @@ describe.concurrent("blocked agents", () => {
     expect((await request("POST", ...prompt(ATOMIC, "first", "atomic"))).status).toBe(200);
     fake.setConfig({ ...CONFIG, agents: AGENTS.map((agent) => (agent.pane_id === ATOMIC ? { ...agent, agent_status: "blocked" } : agent)) });
     expect(await errorOf(await request("POST", ...prompt(ATOMIC, "second", "atomic")))).toEqual([409, "agent_blocked"]);
-    expect(calls()).toEqual([CUSTOM.recheck, ...CUSTOM.message("first"), CUSTOM.recheck, screenRead(ATOMIC)]);
+    expect(calls()).toEqual([CUSTOM.recheck, ...CUSTOM.before, ...CUSTOM.message("first"), CUSTOM.recheck, screenRead(ATOMIC)]);
   });
 
   test("built-in agent: herdr's own `agent prompt` refusal is answered as 409 agent_blocked with herdr's message", async () => {
@@ -369,10 +376,10 @@ describe.concurrent("typed answers to a blocked agent", () => {
     expect(calls()).toEqual([["agent", "get", BLOCKED_ATOMIC], READ]);
   });
 
-  test("an idle agent is never read first, field or not", async () => {
+  test("an idle agent is read only for a panel over its prompt: a question on its screen, field open or not, doesn't refuse it", async () => {
     const { request, calls } = setup({ ...CONFIG, ansiOutputs: { [ATOMIC]: Q.ASK_SCREEN } });
     expect((await request("POST", ...prompt(ATOMIC, "hello", "atomic"))).status).toBe(200);
-    expect(calls()).toEqual([CUSTOM.recheck, ...CUSTOM.message("hello")]);
+    expect(calls()).toEqual([CUSTOM.recheck, ...CUSTOM.before, ...CUSTOM.message("hello")]);
   });
 
   test("a built-in agent is still left to herdr's own refusal", async () => {
@@ -421,10 +428,10 @@ describe.concurrent("typed answers on Atomic 0.10.10, its cursor ∀", () => {
     });
   }
 
-  test("Chat about this sent empty: herdr says done, and a message goes as any other, unread", async () => {
+  test("Chat about this sent empty: herdr says done, and a message goes as any other", async () => {
     const { request, calls } = setup(showing("done", A10.CHAT_SENT_EMPTY_SCREEN));
     expect((await request("POST", ...prompt(BLOCKED_ATOMIC, "Would green hide moss better?", "atomic"))).status).toBe(200);
-    expect(calls()).toEqual([["agent", "get", BLOCKED_ATOMIC], ...typed("Would green hide moss better?")]);
+    expect(calls()).toEqual([["agent", "get", BLOCKED_ATOMIC], READ, ...typed("Would green hide moss better?")]);
   });
 });
 
@@ -471,5 +478,68 @@ describe.concurrent("text to an agent herdr calls working, as Atomic 0.10 is whi
     const { request, calls } = setup(working(A.QUESTION_SCREEN));
     expect((await request("POST", ...keys(ATOMIC, ["down"], "atomic"))).status).toBe(200);
     expect(calls()).toEqual([CUSTOM.recheck, ...CUSTOM.keys(["down"])]);
+  });
+});
+
+describe.concurrent("text while a panel covers Atomic's prompt (Atomic 0.10.26)", () => {
+  const READ = screenRead(ATOMIC);
+  const showing = (status: string, screen: string): FakeConfig => ({ ...CONFIG, agents: AGENTS.map((agent) => (agent.pane_id === ATOMIC ? { ...agent, agent_status: status } : agent)), ansiOutputs: { [ATOMIC]: screen } });
+  const REFUSED = { error: { code: "prompt_not_on_screen", message: `Atomic's prompt isn't on screen in ${ATOMIC}: a panel is open in its place.` } };
+
+  const panels: [string, string, string][] = [
+    ["/usage", "done", A26.USAGE_SCREEN],
+    ["/usage", "idle", A26.USAGE_SCREEN],
+    ["/usage", "working", A26.USAGE_SCREEN],
+    ["/model", "done", A26.MODEL_SCREEN],
+    ["/settings", "done", A26.SETTINGS_SCREEN],
+    ["/resume", "done", A26.RESUME_SCREEN],
+  ];
+  for (const [name, status, screen] of panels) {
+    test(`${name} open (herdr ${status}): refused with 409 after the re-check and a read of the screen, nothing sent`, async () => {
+      const { request, calls } = setup(showing(status, screen));
+      const response = await request("POST", ...prompt(ATOMIC, "Reply with exactly: ok", "atomic"));
+      expect(response.status).toBe(409);
+      expect(await response.json()).toEqual(REFUSED);
+      expect(calls()).toEqual([CUSTOM.recheck, READ]);
+    });
+  }
+
+  const free: [string, string, string][] = [
+    ["/usage closed", "done", A26.USAGE_CLOSED_SCREEN],
+    ["a command typed, Atomic's completions under the prompt", "done", A26.COMMAND_TYPED_SCREEN],
+    ["a restarted session, a helper paused", "working", A26.RESTARTED_PAUSED_SCREEN],
+  ];
+  for (const [name, status, screen] of free) {
+    test(`${name} (herdr ${status}): sent as before`, async () => {
+      const { request, calls } = setup(showing(status, screen));
+      expect((await request("POST", ...prompt(ATOMIC, "hello there", "atomic"))).status).toBe(200);
+      expect(calls()).toEqual([CUSTOM.recheck, READ, ...CUSTOM.message("hello there")]);
+    });
+  }
+
+  test("an idle agent whose screen can't be read is sent to as before", async () => {
+    const { request, calls } = setup({ ...showing("idle", A26.USAGE_SCREEN), answers: { "pane read --format ansi": herdrError("pane_not_found", "pane gone", "cli:pane:read") } });
+    expect((await request("POST", ...prompt(ATOMIC, "hello there", "atomic"))).status).toBe(200);
+    expect(calls()).toEqual([CUSTOM.recheck, READ, ...CUSTOM.message("hello there")]);
+  });
+
+  test("a question's typing field open still takes the answer; a question without it is still agent_blocked", async () => {
+    const open = setup({ ...CONFIG, ansiOutputs: { [BLOCKED_ATOMIC]: A10.TYPE_OPEN_SCREEN } });
+    expect((await open.request("POST", ...prompt(BLOCKED_ATOMIC, "Thatched roof", "atomic"))).status).toBe(200);
+    const closed = setup({ ...CONFIG, ansiOutputs: { [BLOCKED_ATOMIC]: A26.HEADING_NO_CLOCK_SCREEN } });
+    expect(await errorOf(await closed.request("POST", ...prompt(BLOCKED_ATOMIC, "Thatched roof", "atomic")))).toEqual([409, "agent_blocked"]);
+  });
+
+  test("a shell and a built-in agent are never read for it", async () => {
+    const { request, calls } = setup({ ...CONFIG, ansiOutputs: { [SHELL_PANE]: A26.USAGE_SCREEN, [PI]: A26.USAGE_SCREEN } });
+    expect((await request("POST", ...prompt(SHELL_PANE, "ls", "shell"))).status).toBe(200);
+    expect((await request("POST", ...prompt(PI, "hello", "pi"))).status).toBe(200);
+    expect(calls()).toEqual([SHELL.recheck, ...SHELL.message("ls"), BUILT_IN.recheck, ...BUILT_IN.message("hello")]);
+  });
+
+  test("keys still go, unread, so Esc can close the panel", async () => {
+    const { request, calls } = setup(showing("done", A26.USAGE_SCREEN));
+    expect((await request("POST", ...keys(ATOMIC, ["esc"], "atomic"))).status).toBe(200);
+    expect(calls()).toEqual([CUSTOM.recheck, ...CUSTOM.keys(["esc"])]);
   });
 });

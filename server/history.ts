@@ -5,11 +5,13 @@
 // Nothing writes, checkpoints, vacuums or locks it for writing.
 //
 // Every entry read is an indexed lookup by session_id and seq with a LIMIT
-// (the table's primary key). The candidate lookup by folder reads only
-// session_sessions, never entry_json, and runs only when a pane is (re)matched
-// or the page asks for a live table's saved copy; a pane with no match is not
-// looked up again until its screen changes. A session's subagent records are
-// read only to confirm a paused helper, and not again until the
+// (the table's primary key), and so is a fork's list of segments. The
+// candidate lookup by folder reads only session_sessions, never entry_json,
+// and runs only when a pane is (re)matched or the page asks for a live
+// table's saved copy; a pane with no match is not looked up again until its
+// screen changes. A session's subagent records are read only to leave a
+// helper's own session out of a match (Earlier messages with more than one
+// session on screen, and the paused confirmation), and not again until the
 // session's last seq moves.
 import { Database } from "bun:sqlite";
 import { MAX_ANCHOR_CHARS, MAX_ANCHORS, holdsAnchor, pipeTables, withoutLinkTargets, type PipeTable } from "../web/pipe-table.js";
@@ -46,10 +48,17 @@ export type HistoryQuery = { before?: number; limit?: number; from?: number };
 export type SavedTables = { tables: PipeTable[] };
 
 const CANDIDATES_SQL =
-  "SELECT id FROM session_sessions WHERE cwd = ?1 ORDER BY internal, modified_at DESC LIMIT ?2";
+  "SELECT id, internal FROM session_sessions WHERE cwd = ?1 ORDER BY internal, modified_at DESC LIMIT ?2";
 const ENTRIES_SQL =
   "SELECT seq, CASE WHEN json_extract(entry_json, '$.type') = 'message' AND json_extract(entry_json, '$.message.role') IN ('user', 'assistant') THEN entry_json END AS json " +
-  "FROM session_entries WHERE session_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3";
+  "FROM session_entries WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 ORDER BY seq DESC LIMIT ?4";
+// Since Atomic 0.10.11 a fork shares its parent's history instead of copying
+// it: the fork's seqs base+1 .. base+(last-first+1) are the rows first..last
+// that `source` stores under its own id, and every other seq is a row the
+// fork stores itself. An older store has no such table.
+const SEGMENTS_SQL =
+  "SELECT source_id AS source, from_seq AS first, to_seq AS last, base_seq AS base FROM session_fork_segments WHERE session_id = ?1 ORDER BY base_seq DESC LIMIT ?2";
+const MAX_SEGMENTS = 512;
 const LAST_SEQ_SQL = "SELECT last_seq FROM session_sessions WHERE id = ?1 LIMIT ?2";
 const PARENT_SQL = "SELECT json_extract(header_json, '$.parentSessionId') AS parent FROM session_sessions WHERE id = ?1 LIMIT ?2";
 // A subagent's record starts as Atomic writes it; a prefix match reads a long
@@ -64,17 +73,60 @@ export type SessionStore = ReturnType<typeof openSessionStore>;
 type EntryRow = { seq: number; json: string | null };
 const isEntryRow = (row: unknown): row is EntryRow =>
   isRecord(row) && Number.isSafeInteger(row.seq) && (row.json === null || typeof row.json === "string");
+type Segment = { source: string; first: number; last: number; base: number };
+const isSegment = (row: unknown): row is Segment =>
+  isRecord(row) && typeof row.source === "string" && [row.first, row.last, row.base].every((value) => Number.isSafeInteger(value));
 
 export function openSessionStore(path: string) {
   const db = new Database(path, { readonly: true });
   const candidates = db.query(CANDIDATES_SQL);
   const entries = db.query(ENTRIES_SQL);
+  // The candidates last read that Atomic marks internal: a helper's own session.
+  const internal = new Set<string>();
+  // The rows `sessionId` stores itself with a seq between the two, newest first.
+  const stored = (sessionId: string, after: number, before: number, limit: number): EntryRow[] => {
+    if (limit <= 0 || before - after <= 1) return [];
+    const rows = entries.all(sessionId, after, before, limit);
+    if (!rows.every(isEntryRow)) throw new Error("Atomic's session store returned an entry the server couldn't read.");
+    return rows;
+  };
+  let segments: ReturnType<typeof db.query> | null | undefined;
+  const segmentsOf = (sessionId: string): Segment[] => {
+    if (segments === undefined) {
+      try {
+        segments = db.query(SEGMENTS_SQL);
+      } catch {
+        segments = null;
+      }
+    }
+    return segments ? segments.all(sessionId, MAX_SEGMENTS).filter(isSegment) : [];
+  };
   return {
     db,
-    candidates: (cwd: string) => candidates.all(cwd, MAX_CANDIDATES).flatMap((row) => (isRecord(row) && typeof row.id === "string" ? [row.id] : [])),
+    candidates: (cwd: string) =>
+      candidates.all(cwd, MAX_CANDIDATES).flatMap((row) => {
+        if (!isRecord(row) || typeof row.id !== "string") return [];
+        if (row.internal) internal.add(row.id);
+        else internal.delete(row.id);
+        return [row.id];
+      }),
+    isInternal: (sessionId: string) => internal.has(sessionId),
+    // Only the entries the session stores itself (a fork's after its fork
+    // point): a pane is matched by these, so a new fork doesn't match its parent's words.
+    ownEntriesBefore: (sessionId: string, before: number, limit: number): EntryRow[] => stored(sessionId, 0, before, limit),
+    // The session's entries as Atomic shows them, a fork's inherited ones
+    // read from the sessions that store them, under the fork's own seqs.
     entriesBefore: (sessionId: string, before: number, limit: number): EntryRow[] => {
-      const rows = entries.all(sessionId, before, limit);
-      if (!rows.every(isEntryRow)) throw new Error("Atomic's session store returned an entry the server couldn't read.");
+      const rows: EntryRow[] = [];
+      let upper = before;
+      for (const { source, first, last, base } of segmentsOf(sessionId)) {
+        const top = base + (last - first + 1);
+        rows.push(...stored(sessionId, top, upper, limit - rows.length));
+        const shift = base + 1 - first;
+        rows.push(...stored(source, first - 1, Math.min(upper, top + 1) - shift, limit - rows.length).map((row) => ({ ...row, seq: row.seq + shift })));
+        upper = Math.min(upper, base + 1);
+      }
+      rows.push(...stored(sessionId, 0, upper, limit - rows.length));
       return rows;
     },
     lastSeq: (sessionId: string): number | null => {
@@ -240,7 +292,7 @@ type ScanCursor = { lowestSeqRead: number; reachedSessionStart: boolean };
 export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Herdr; openStore: () => SessionStore; now?: () => number }) {
   let store: SessionStore | null = null;
   let failedAt: number | null = null;
-  const matches = new Map<string, { cwd: string; session: string }>();
+  const matches = new Map<string, { cwd: string; session: string; screen: string; helper: boolean }>();
   const records = new Map<string, { lastSeq: number; own: Record<string, unknown>[] }>();
   const pausedMatches = new Map<string, { cwd: string; screen: string; session: string | null }>();
   const unmatched = new Map<string, { cwd: string; screen: string; reason: "no_match" | "ambiguous" }>();
@@ -258,11 +310,11 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     return store;
   }
 
-  function* walk(s: SessionStore, session: string, before: number, cursor: ScanCursor) {
+  function* walk(s: SessionStore, session: string, before: number, cursor: ScanCursor, own = false) {
     let next = before;
     let read = 0;
     while (read < MAX_SCAN) {
-      const rows = s.entriesBefore(session, next, BATCH);
+      const rows = own ? s.ownEntriesBefore(session, next, BATCH) : s.entriesBefore(session, next, BATCH);
       read += rows.length;
       for (const row of rows) {
         cursor.lowestSeqRead = row.seq;
@@ -278,7 +330,7 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
   }
 
   function latestTextKeys(s: SessionStore, session: string): string[] {
-    for (const message of walk(s, session, Number.MAX_SAFE_INTEGER, { lowestSeqRead: 0, reachedSessionStart: false })) {
+    for (const message of walk(s, session, Number.MAX_SAFE_INTEGER, { lowestSeqRead: 0, reachedSessionStart: false }, true)) {
       if (message.role !== "assistant") continue;
       const text = message.blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n");
       if (!text.trim()) continue;
@@ -294,19 +346,22 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
   const sessionsShown = (s: SessionStore, cwd: string, screen: string) => s.candidates(cwd).filter((session) => shows(s, session, screen));
 
   function match(s: SessionStore, paneId: string, cwd: string, screen: string): string | "no_match" | "ambiguous" {
+    // A helper's own session is matched again once the screen changes: main
+    // may have come back, quoting the helper's words.
     const cached = matches.get(paneId);
-    if (cached && cached.cwd === cwd && shows(s, cached.session, screen)) return cached.session;
+    if (cached && cached.cwd === cwd && (!cached.helper || cached.screen === screen) && shows(s, cached.session, screen)) return cached.session;
     matches.delete(paneId);
     const known = unmatched.get(paneId);
     if (known && known.cwd === cwd && known.screen === screen) return known.reason;
     unmatched.delete(paneId);
-    const found = sessionsShown(s, cwd, screen);
+    const shown = sessionsShown(s, cwd, screen);
+    const found = shown.length > 1 ? withoutNamedHelpers(s, shown) : shown;
     if (found.length !== 1) {
       const reason = found.length ? "ambiguous" : "no_match";
       unmatched.set(paneId, { cwd, screen, reason });
       return reason;
     }
-    matches.set(paneId, { cwd, session: found[0] });
+    matches.set(paneId, { cwd, session: found[0], screen, helper: s.isInternal(found[0]) });
     return found[0];
   }
 
@@ -322,17 +377,13 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     return known.own;
   }
 
-  // The pane's session for confirming a paused helper: the one session left
-  // of the folder's sessions whose latest words are on screen, once a
-  // helper's own session (which main quotes) is left out. A session is a
-  // helper's when its parent is on screen too and the parent's own records
-  // name it, or, with no parent in its header (Atomic 0.10.4 on), when
-  // another session on screen names it as its helper in its own records; a
-  // fork, which no one names, stays.
-  function pausedMatch(s: SessionStore, paneId: string, cwd: string, screen: string): string | null {
-    const known = pausedMatches.get(paneId);
-    if (known && known.cwd === cwd && known.screen === screen) return known.session;
-    const shown = sessionsShown(s, cwd, screen);
+  // `shown` without the helpers' own sessions, for Earlier messages and the
+  // paused confirmation alike: a session is a helper's when
+  // its parent is on screen too and the parent's own records name it, or,
+  // with no parent in its header (Atomic 0.10.4 on), when another session on
+  // screen names it as its helper in its own records; a fork, which no one
+  // names, stays.
+  function withoutNamedHelpers(s: SessionStore, shown: string[]): string[] {
     const onScreen = new Set(shown);
     const namesAsHelper = (namer: string, session: string) => ownOf(s, namer).some((record) => record.childSessionId === session);
     const isNamedHelper = (session: string) => {
@@ -340,7 +391,16 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
       if (parent !== null) return onScreen.has(parent) && namesAsHelper(parent, session);
       return shown.some((other) => other !== session && namesAsHelper(other, session));
     };
-    const left = shown.filter((session) => !isNamedHelper(session));
+    return shown.filter((session) => !isNamedHelper(session));
+  }
+
+  // The pane's session for confirming a paused helper: the one session left
+  // of the folder's sessions whose latest words are on screen, once the
+  // helpers' own sessions (which main quotes) are left out.
+  function pausedMatch(s: SessionStore, paneId: string, cwd: string, screen: string): string | null {
+    const known = pausedMatches.get(paneId);
+    if (known && known.cwd === cwd && known.screen === screen) return known.session;
+    const left = withoutNamedHelpers(s, sessionsShown(s, cwd, screen));
     const session = left.length === 1 ? left[0] : null;
     pausedMatches.set(paneId, { cwd, screen, session });
     return session;

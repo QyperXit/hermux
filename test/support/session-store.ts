@@ -19,15 +19,26 @@ CREATE TABLE session_entries (
   session_id TEXT NOT NULL, seq INTEGER NOT NULL, entry_id TEXT NOT NULL,
   entry_json TEXT NOT NULL CHECK(json_valid(entry_json)), PRIMARY KEY(session_id, seq)) STRICT;`;
 
+// Atomic 0.10.11's fork table (its other fork tables aren't read): a fork's
+// seqs base+1 .. base+(to-from+1) are the rows from .. to of `source_id`.
+const FORK_SCHEMA = `
+CREATE TABLE session_fork_segments (
+  session_id TEXT NOT NULL, idx INTEGER NOT NULL, source_id TEXT NOT NULL,
+  from_seq INTEGER NOT NULL, to_seq INTEGER NOT NULL, base_seq INTEGER NOT NULL,
+  PRIMARY KEY(session_id, idx)) STRICT;
+CREATE INDEX session_fork_segments_source ON session_fork_segments (source_id);`;
+
 export type Entry = Record<string, unknown>;
-export type Session = { id: string; cwd?: string; internal?: number; modified?: string; header?: Entry; entries: Entry[] };
+// `firstSeq`: the seq of its first own entry (a fork's own start after its fork point).
+export type Session = { id: string; cwd?: string; internal?: number; modified?: string; header?: Entry; entries: Entry[]; firstSeq?: number };
+export type Segment = { session: string; source: string; from: number; to: number; base: number };
 
 const insertSession = (db: Database, session: Session) => {
   db.run(
     "INSERT INTO session_sessions (id, cwd, created_at, header_json, internal, last_seq, modified_at, message_count, first_message, name, has_name, summary_state) VALUES (?, ?, ?, ?, ?, ?, ?, ?, '\"\"', NULL, 0, '{}')",
-    [session.id, session.cwd ?? CWD, "2026-10-29T00:00:00Z", JSON.stringify(session.header ?? {}), session.internal ?? 0, session.entries.length, session.modified ?? "2026-10-29T10:00:00Z", session.entries.length],
+    [session.id, session.cwd ?? CWD, "2026-10-29T00:00:00Z", JSON.stringify(session.header ?? {}), session.internal ?? 0, (session.firstSeq ?? 1) - 1 + session.entries.length, session.modified ?? "2026-10-29T10:00:00Z", session.entries.length],
   );
-  insertEntries(db, session.id, 1, session.entries);
+  insertEntries(db, session.id, session.firstSeq ?? 1, session.entries);
 };
 
 const insertEntries = (db: Database, sessionId: string, firstSeq: number, entries: Entry[]) =>
@@ -35,14 +46,19 @@ const insertEntries = (db: Database, sessionId: string, firstSeq: number, entrie
     db.run("INSERT INTO session_entries (session_id, seq, entry_id, entry_json) VALUES (?, ?, ?, ?)", [sessionId, firstSeq + index, `e${firstSeq + index}`, JSON.stringify(entry)]),
   );
 
-// A new store in WAL mode, as Atomic keeps it; returns its path.
-export function makeStore(sessions: Session[]) {
+// A new store in WAL mode, as Atomic keeps it; returns its path. With
+// `segments`, it has Atomic 0.10.11's fork table, as an upgraded store does.
+export function makeStore(sessions: Session[], { segments }: { segments?: Segment[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "atomic-store-"));
   cleanupAfterTests(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, "journal.sqlite");
   const db = new Database(path, { create: true });
   db.run("PRAGMA journal_mode = WAL");
   db.run(SCHEMA);
+  if (segments) {
+    db.run(FORK_SCHEMA);
+    segments.forEach((segment, idx) => db.run("INSERT INTO session_fork_segments VALUES (?, ?, ?, ?, ?, ?)", [segment.session, idx, segment.source, segment.from, segment.to, segment.base]));
+  }
   for (const session of sessions) insertSession(db, session);
   db.close();
   return path;

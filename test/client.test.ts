@@ -147,10 +147,11 @@ describe("sends", () => {
     expect(fake.calls()).toEqual([["pane", "get", SHELL_PANE], ["pane", "send-text", SHELL_PANE, `echo "it's" $HOME`], ["pane", "send-keys", SHELL_PANE, "enter"]]);
   });
 
-  test("sendPrompt to a custom-kind agent posts its kind, and the text goes as one bracketed paste, then Enter", async () => {
+  test("sendPrompt to a custom-kind agent posts its kind, and the text goes as one bracketed paste, then Enter, after a read of its screen", async () => {
     await createHttpClient().sendPrompt(ATOMIC, "ship it\nnow", "atomic");
     expect(sent).toEqual([{ method: "POST", path: `api/terminals/${encodeURIComponent(ATOMIC)}/prompt`, type: "application/json", body: { text: "ship it\nnow", kind: "atomic" } }]);
-    expect(fake.calls()).toEqual([["agent", "get", ATOMIC], ["pane", "send-text", ATOMIC, paste("ship it\nnow")], ["pane", "send-keys", ATOMIC, "enter"]]);
+    const read = ["pane", "read", ATOMIC, "--source", "recent-unwrapped", "--lines", "200", "--format", "ansi"];
+    expect(fake.calls()).toEqual([["agent", "get", ATOMIC], read, ["pane", "send-text", ATOMIC, paste("ship it\nnow")], ["pane", "send-keys", ATOMIC, "enter"]]);
   });
 
   test("sendKeys posts the keys with the kind, and they go in one send-keys after the re-check", async () => {

@@ -7,7 +7,7 @@
 //   workspace list, tab list (labels and tab numbers only);
 //   pane send-text, pane send-keys, each straight after the re-check of the
 //     pane: `agent get` for an agent, `pane get` for a plain shell, and
-//     for text to a blocked or working agent a read of its screen;
+//     for text to an agent herdr doesn't build in, a read of its screen;
 //   terminal session observe: a read-only stream of a pane's screen,
 //     with stdin closed, so nothing can be typed through it.
 // Keys come from the shared grammar (web/key-grammar.js) only. Never pane run,
@@ -16,6 +16,7 @@
 import { takesTypedAnswer } from "../web/agent-question.js";
 import { KEY_HELP, isAllowedKey } from "../web/key-grammar.js";
 import { readScreen } from "../web/screen.js";
+import { promptCovered } from "../web/subagents.js";
 
 export { isAllowedKey };
 
@@ -86,6 +87,8 @@ export class HerdrError extends Error {
     super(message);
   }
 }
+
+const blockedError = (paneId: string) => new HerdrError("agent_blocked", `agent ${paneId} is blocked and requires interactive input`);
 
 export type Agent = Record<string, unknown> & { pane_id: string; agent_status: string; state_change_seq?: number };
 
@@ -296,21 +299,25 @@ export function createHerdr(bin: string, { submitDelayMs = SUBMIT_DELAY_MS }: { 
     return styled(readArgs(paneId, kind), () => read(paneId, kind));
   }
 
-  // Text never answers a question by accident. A blocked agent takes text
-  // only while its screen, read now, shows its question's own typing field
-  // open (a failed read is a closed field); a working one, which Atomic 0.10
-  // is while a subagent or shell runs, takes none while a question is on
-  // its screen without that field open.
-  async function refusesText(paneId: string, status: string): Promise<boolean> {
-    if (status !== "blocked" && status !== "working") return false;
-    let question;
+  // Text never answers a question by accident, nor goes into a panel in
+  // Atomic's prompt's place. A blocked agent takes text only while its
+  // screen, read now, shows its question's own typing field open (a failed
+  // read is a closed field); a working one, which Atomic 0.10 is while a
+  // subagent or shell runs, takes none while a question is on its screen
+  // without that field open. Any other takes none while the screen shows a
+  // panel over its prompt (a failed read sends as before).
+  async function refusal(paneId: string, status: string): Promise<HerdrError | null> {
+    const asking = status === "blocked" || status === "working";
+    let screen;
     try {
-      question = readScreen(await readStyled(paneId)).question;
+      screen = readScreen(await readStyled(paneId));
     } catch (error) {
-      if (status === "blocked") return true;
-      throw error;
+      if (status === "blocked") return blockedError(paneId);
+      if (status === "working") throw error;
+      return null;
     }
-    return !takesTypedAnswer(question) && (status === "blocked" || question !== null);
+    if (asking && !takesTypedAnswer(screen.question) && (status === "blocked" || screen.question !== null)) return blockedError(paneId);
+    return promptCovered(screen) ? new HerdrError("prompt_not_on_screen", `Atomic's prompt isn't on screen in ${paneId}: a panel is open in its place.`) : null;
   }
 
   async function enterAfterText(paneId: string, what: string) {
@@ -354,9 +361,8 @@ export function createHerdr(bin: string, { submitDelayMs = SUBMIT_DELAY_MS }: { 
         await run(["agent", "prompt", paneId, text]);
         return;
       }
-      if (await refusesText(paneId, target.agent.agent_status)) {
-        throw new HerdrError("agent_blocked", `agent ${paneId} is blocked and requires interactive input`);
-      }
+      const refused = await refusal(paneId, target.agent.agent_status);
+      if (refused) throw refused;
       await run(["pane", "send-text", paneId, `${PASTE_START}${text}${PASTE_END}`]);
       await Bun.sleep(submitDelayMs);
       await enterAfterText(paneId, "agent");

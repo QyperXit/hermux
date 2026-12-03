@@ -10,6 +10,7 @@ import { UPLOAD_HEADER } from "./upload-header.js";
 /** @type {Record<string, string>} */
 const FRIENDLY = {
   agent_blocked: "It's waiting on a question. Answer it with the keys.",
+  prompt_not_on_screen: "Atomic's prompt isn't on screen, so nothing was sent. Esc on the key row closes the panel in its place.",
   agent_changed: "That pane now runs a different agent. Nothing was sent.",
   agent_not_found: "That agent has gone. It may have exited.",
   terminal_changed: "That terminal changed since this screen loaded. Nothing was sent.",
