@@ -5,7 +5,8 @@ import type { Payload } from "../server/push";
 import { createRoster } from "../server/roster";
 import type { Terminal } from "../server/terminals";
 import { makeFakeHerdr, type FakeAgent, type FakeConfig } from "./fake-herdr";
-import { until } from "./support/fake-events";
+import { settle } from "./support/fake-dom";
+import { fakeClock } from "./support/key-bar";
 import { plainText as uncoloured } from "../web/screen.js";
 import { ASK_SCREEN } from "./support/atomic-0990-question";
 import { FOOTER } from "./support/screens";
@@ -46,8 +47,6 @@ const OUTPUTS = {
   [SHELL]: "$ bun server/main.ts\nlistening\n",
 };
 
-const SETTLE_MS = 600;
-
 async function setup({ subscribers = true, config = {}, debounceMs = 40 }: { subscribers?: boolean; config?: Partial<FakeConfig>; debounceMs?: number } = {}) {
   const state: FakeConfig = { agents: AGENTS.map((entry) => ({ ...entry })), shells: SHELLS, tabs: TABS, outputs: OUTPUTS, ...config };
   const fake = makeFakeHerdr(state);
@@ -72,18 +71,34 @@ async function setup({ subscribers = true, config = {}, debounceMs = 40 }: { sub
   const sent: Payload[] = [];
   const viewing = new Set<string>();
   const hasSubscribers = { value: subscribers };
+  const clock = fakeClock();
+  const roster = createRoster(real, Date.now);
+  // The roster reads herdr, a real process, so the time passing waits for the reads it started.
+  const reads: Promise<unknown>[] = [];
   const notifier = createNotifier({
     events,
     herdr,
-    roster: createRoster(real, Date.now),
+    roster: {
+      terminal(paneId) {
+        const read = roster.terminal(paneId);
+        reads.push(read);
+        return read;
+      },
+    },
     push: { hasSubscribers: () => hasSubscribers.value, broadcast: async (payload) => void sent.push(payload) },
     watcher: { viewed: (paneId) => viewing.has(paneId) },
     debounceMs,
+    timers: clock.timers,
   });
   notifiers.push(notifier);
   notifier.start();
   await seeded;
-  await Bun.sleep(20);
+  await settle();
+  const elapse = async (ms: number) => {
+    clock.advance(ms);
+    await Promise.allSettled(reads.splice(0));
+    await settle();
+  };
   const emit = (paneId: string, status: string, agent: string | null = "atomic") => {
     for (const listener of listeners) listener({ type: "change", changed: [{ pane_id: paneId, agent_status: status, agent }], refetch: true });
   };
@@ -102,40 +117,46 @@ async function setup({ subscribers = true, config = {}, debounceMs = 40 }: { sub
       state.agents = (state.agents ?? []).map((entry) => (entry.pane_id === paneId ? { ...entry, agent_status: status } : entry));
       fake.setConfig(state);
     },
-    quiet: () => Bun.sleep(debounceMs + SETTLE_MS),
+    elapse,
+    quiet: () => elapse(debounceMs),
   };
 }
 
 describe.concurrent("which changes notify", () => {
   test("an agent that becomes blocked needs you: one notification with the folder, its session and the question", async () => {
-    const { sent, change } = await setup();
+    const { sent, change, quiet } = await setup();
     change(WEATHER, "blocked");
-    await until(() => sent.length === 1, 3_000, "the notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
     expect(sent).toEqual([{ title: "weather-app · tab 2 needs you", body: "Which database should I use?", pane_id: WEATHER, tag: `pane-${WEATHER}` }]);
   });
 
   test("an Atomic 0.9.90 asking its own question needs you, its question the body, not the ticking ∀ Questions row", async () => {
-    const { sent, change } = await setup({ config: { outputs: { ...OUTPUTS, [WEATHER]: uncoloured(ASK_SCREEN) } } });
+    const { sent, change, quiet } = await setup({ config: { outputs: { ...OUTPUTS, [WEATHER]: uncoloured(ASK_SCREEN) } } });
     change(WEATHER, "blocked");
-    await until(() => sent.length === 1, 3_000, "the notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
     expect(sent).toEqual([{ title: "weather-app · tab 2 needs you", body: "Color: Red or blue?", pane_id: WEATHER, tag: `pane-${WEATHER}` }]);
   });
 
   test("an agent that goes from working to done has finished: one notification with its session and its latest line", async () => {
-    const { sent, change } = await setup();
+    const { sent, change, quiet } = await setup();
     change(INVESTOR, "done");
-    await until(() => sent.length === 1, 3_000, "the notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
     expect(sent).toEqual([{ title: "usage-dashboard · investor path finished", body: "Finished the investor path.", pane_id: INVESTOR, tag: `pane-${INVESTOR}` }]);
   });
 
   test("blocked straight from working notifies too, and the one that was blocked and answers (working) and finishes (done) notifies twice in all", async () => {
     const { sent, change, quiet } = await setup();
     change(INVESTOR, "blocked");
-    await until(() => sent.length === 1, 3_000, "the first notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
     change(INVESTOR, "working");
     await quiet();
     change(INVESTOR, "done");
-    await until(() => sent.length === 2, 3_000, "the second notification");
+    await quiet();
+    expect(sent).toHaveLength(2);
     expect(sent.map((payload) => payload.title)).toEqual(["usage-dashboard · investor path needs you", "usage-dashboard · investor path finished"]);
   });
 
@@ -164,20 +185,22 @@ describe.concurrent("which changes notify", () => {
   }
 
   test("the same status told twice notifies once", async () => {
-    const { sent, change, emit } = await setup();
+    const { sent, change, emit, quiet } = await setup();
     change(WEATHER, "blocked");
     emit(WEATHER, "blocked");
     emit(WEATHER, "blocked");
-    await until(() => sent.length === 1, 3_000, "the notification");
-    await Bun.sleep(700);
+    await quiet();
+    expect(sent).toHaveLength(1);
+    await quiet();
     expect(sent).toHaveLength(1);
   });
 
   test("the same status told again doesn't cancel the notification waiting for it", async () => {
-    const { sent, change, emit } = await setup();
+    const { sent, change, emit, quiet } = await setup();
     change(INVESTOR, "done");
     emit(INVESTOR, "done");
-    await until(() => sent.length === 1, 3_000, "the notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
   });
 
   test("a done that doesn't come from working isn't a finish (an agent first heard of as done)", async () => {
@@ -189,9 +212,10 @@ describe.concurrent("which changes notify", () => {
   });
 
   test("an agent that was working when the server started has a before: its first done is a finish", async () => {
-    const { sent, change } = await setup();
+    const { sent, change, quiet } = await setup();
     change(INVESTOR, "done");
-    await until(() => sent.length === 1, 3_000, "the notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
   });
 
   test("a Shell is never notified, however its status reads", async () => {
@@ -212,12 +236,13 @@ describe.concurrent("the debounce", () => {
   });
 
   test("an agent that flaps blocked, working, blocked within it notifies once", async () => {
-    const { sent, change } = await setup();
+    const { sent, change, quiet } = await setup();
     change(WEATHER, "blocked");
     change(WEATHER, "working");
     change(WEATHER, "blocked");
-    await until(() => sent.length === 1, 3_000, "the notification");
-    await Bun.sleep(700);
+    await quiet();
+    expect(sent).toHaveLength(1);
+    await quiet();
     expect(sent).toHaveLength(1);
   });
 
@@ -238,13 +263,12 @@ describe.concurrent("the debounce", () => {
   });
 
   test("sends nothing until the whole debounce has passed, then sends", async () => {
-    const { sent, change } = await setup({ debounceMs: 800 });
-    const started = Date.now();
+    const { sent, change, elapse } = await setup({ debounceMs: 800 });
     change(WEATHER, "blocked");
-    await Bun.sleep(500);
+    await elapse(799);
     expect(sent).toEqual([]);
-    await until(() => sent.length === 1, 3_000, "the notification");
-    expect(Date.now() - started).toBeGreaterThanOrEqual(800);
+    await elapse(1);
+    expect(sent).toHaveLength(1);
   });
 
   test("a change that herdr no longer shows when the time is up isn't notified", async () => {
@@ -258,19 +282,22 @@ describe.concurrent("the debounce", () => {
   test("another blocked that comes after a notification, once the agent was answered in between, notifies again", async () => {
     const { sent, change, quiet } = await setup();
     change(WEATHER, "blocked");
-    await until(() => sent.length === 1, 3_000, "the first notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
     change(WEATHER, "working");
     await quiet();
     change(WEATHER, "blocked");
-    await until(() => sent.length === 2, 3_000, "the second notification");
+    await quiet();
+    expect(sent).toHaveLength(2);
     expect(sent[1].tag).toBe(sent[0].tag);
   });
 
   test("two agents changing together are notified separately, each once", async () => {
-    const { sent, change } = await setup();
+    const { sent, change, quiet } = await setup();
     change(WEATHER, "blocked");
     change(INVESTOR, "done");
-    await until(() => sent.length === 2, 3_000, "both notifications");
+    await quiet();
+    expect(sent).toHaveLength(2);
     expect(sent.map((payload) => payload.pane_id).sort()).toEqual([WEATHER, INVESTOR]);
   });
 });
@@ -285,20 +312,22 @@ describe.concurrent("when a page is viewing the Terminal", () => {
   });
 
   test("only that pane is silenced: another pane still notifies", async () => {
-    const { sent, change, viewing } = await setup();
+    const { sent, change, viewing, quiet } = await setup();
     viewing.add(WEATHER);
     change(WEATHER, "blocked");
     change(INVESTOR, "done");
-    await until(() => sent.length === 1, 3_000, "the notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
     expect(sent[0].pane_id).toBe(INVESTOR);
   });
 
   test("the page looking away before the time is up lets it notify (it is decided when it is sent)", async () => {
-    const { sent, change, viewing } = await setup();
+    const { sent, change, viewing, quiet } = await setup();
     viewing.add(WEATHER);
     change(WEATHER, "blocked");
     viewing.delete(WEATHER);
-    await until(() => sent.length === 1, 3_000, "the notification");
+    await quiet();
+    expect(sent).toHaveLength(1);
   });
 
   test("a page that starts looking before the time is up silences it", async () => {
@@ -323,10 +352,11 @@ describe.concurrent("when nobody can be notified", () => {
 
 describe.concurrent("what the notifier asks of herdr", () => {
   test("it only reads: lists and reads, never a send, a key or a focus", async () => {
-    const { change, sent, calls } = await setup();
+    const { change, sent, calls, quiet } = await setup();
     change(WEATHER, "blocked");
     change(INVESTOR, "done");
-    await until(() => sent.length === 2, 3_000, "both notifications");
+    await quiet();
+    expect(sent).toHaveLength(2);
     const commands = new Set(calls().map((call) => call.slice(0, 2).join(" ")));
     for (const command of commands) expect(["agent list", "pane list", "workspace list", "tab list", "agent read", "pane read"]).toContain(command);
     expect(commands.has("agent read") || commands.has("pane read")).toBe(true);

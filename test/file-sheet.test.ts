@@ -7,6 +7,7 @@ import { bindFile } from "../web/links.js";
 import { readerHtml } from "../web/reader.js";
 import { cssRules, declarations } from "./support/css";
 import { FakeDocument, FakeEvent, asPageElement, settle, type FakeElement } from "./support/fake-dom";
+import { fakeClock } from "./support/key-bar";
 
 const PDF = "/tmp/hermux/invoice-november.pdf";
 const ZIP = "/tmp/hermux/photos-backup.zip";
@@ -88,6 +89,7 @@ function screen({ canShare = true, phone: phoneOptions = true }: { canShare?: bo
       return opens;
     },
   };
+  const clock = fakeClock();
   const sheet = createFileSheet({
     page: asPageElement(find("#app")),
     root: asPageElement(find("#file-root")),
@@ -109,6 +111,7 @@ function screen({ canShare = true, phone: phoneOptions = true }: { canShare?: bo
       if (copyFails) throw new Error("denied");
       copied.push(path);
     },
+    timers: clock.timers,
   });
   bindFile(asPageElement(find(".output")), sheet.open);
   const key = (path: string) => all(".file-key").find((element) => element.getAttribute("data-file") === path)!;
@@ -139,6 +142,7 @@ function screen({ canShare = true, phone: phoneOptions = true }: { canShare?: bo
     reads,
     history,
     win,
+    clock,
     copied,
     did,
     failCopy: () => (copyFails = true),
@@ -250,12 +254,14 @@ describe("getting the file", () => {
   });
 
   test("Save reads Saved on its own key for a moment, then Save again", async () => {
-    const { openWith, tap, arrive, buttons } = screen();
+    const { openWith, tap, arrive, buttons, clock } = screen();
     await openWith(PDF, pdfInfo());
     await tap("Save");
     await arrive(new Blob(["%PDF-1.7"], { type: "application/pdf" }));
     expect(buttons()).toEqual(["Open", "Saved", "Share…", "Copy path"]);
-    await Bun.sleep(COPIED_MS + 50);
+    clock.advance(COPIED_MS - 1);
+    expect(buttons()).toEqual(["Open", "Saved", "Share…", "Copy path"]);
+    clock.advance(1);
     expect(buttons()).toEqual(["Open", "Save", "Share…", "Copy path"]);
   });
 

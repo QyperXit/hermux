@@ -12,6 +12,7 @@ import { bindSwipeDown } from "./sheet.js";
  * @typedef {import("./dialog.js").KeyEvents} KeyEvents
  * @typedef {import("./dialog.js").BackEvents} BackEvents
  * @typedef {import("./dialog.js").PageHistory} PageHistory
+ * @typedef {import("./saved-tables.js").Timeouts} Timeouts
  * @typedef {object} Phone what the phone's browser does with a file
  * @property {(files: File[]) => boolean} canShare
  * @property {(files: File[]) => Promise<void>} share
@@ -46,6 +47,12 @@ const BROWSER_PHONE = {
     link.remove();
   },
   open: (blob) => window.open(keepUrl(blob), "_blank") !== null,
+};
+
+/** @type {Timeouts} */
+const PAGE_TIMERS = {
+  setTimeout: (run, ms) => window.setTimeout(run, ms),
+  clearTimeout: (id) => window.clearTimeout(id),
 };
 
 /**
@@ -101,9 +108,10 @@ const SHEET = `
  *   browser: { history: PageHistory, events: BackEvents, keys: KeyEvents },
  *   phone?: Phone,
  *   copy: (text: string) => Promise<void>,
+ *   timers?: Timeouts,
  * }} options
  */
-export function createFileSheet({ page: pageElement, root: rootElement, client, browser, phone = BROWSER_PHONE, copy }) {
+export function createFileSheet({ page: pageElement, root: rootElement, client, browser, phone = BROWSER_PHONE, copy, timers = PAGE_TIMERS }) {
   const { page, root, trapTab, returnFocus } = dialogLayer({ name: "file sheet", page: pageElement, root: rootElement, rootName: "file root" });
   const history = dialogHistory({ browser, stateKey: "file", onKey, close });
 
@@ -117,7 +125,7 @@ export function createFileSheet({ page: pageElement, root: rootElement, client, 
    * @property {AbortController | null} reading
    * @property {Blob | null} blob
    * @property {Action | null} busy
-   * @property {Partial<Record<Action, ReturnType<typeof setTimeout>>>} flashed
+   * @property {Partial<Record<Action, number>>} flashed
    */
   /** @type {Shown | null} */
   let shown = null;
@@ -174,7 +182,7 @@ export function createFileSheet({ page: pageElement, root: rootElement, client, 
     if (!closing) return;
     shown = null;
     closing.reading?.abort();
-    for (const timer of Object.values(closing.flashed)) clearTimeout(timer);
+    for (const timer of Object.values(closing.flashed)) timers.clearTimeout(timer);
     history.unlisten(popHistory);
     root().hidden = true;
     root().classList.remove("is-open");
@@ -307,8 +315,9 @@ export function createFileSheet({ page: pageElement, root: rootElement, client, 
     const key = find(root(), `.file-${action}`);
     if (!key) return;
     key.textContent = label;
-    clearTimeout(at.flashed[action]);
-    at.flashed[action] = setTimeout(() => {
+    const flashed = at.flashed[action];
+    if (flashed !== undefined) timers.clearTimeout(flashed);
+    at.flashed[action] = timers.setTimeout(() => {
       const restored = shown === at ? find(root(), `.file-${action}`) : null;
       if (restored) restored.textContent = LABELS[action];
     }, COPIED_MS);

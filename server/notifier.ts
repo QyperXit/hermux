@@ -4,7 +4,7 @@ import { HerdrError, type Herdr } from "./herdr";
 import type { Payload, Push } from "./push";
 import type { createRoster } from "./roster";
 import type { Terminal } from "./terminals";
-import type { Watcher } from "./watch";
+import type { Timers, Watcher } from "./watch";
 
 export const DEBOUNCE_MS = 3_000;
 const FOLDER_MAX = 40;
@@ -54,6 +54,7 @@ export function createNotifier({
   push,
   watcher,
   debounceMs = DEBOUNCE_MS,
+  timers = { setTimeout, clearTimeout },
 }: {
   events: Pick<LiveEvents, "subscribe">;
   herdr: Pick<Herdr, "list">;
@@ -61,9 +62,10 @@ export function createNotifier({
   push: Pick<Push, "broadcast" | "hasSubscribers">;
   watcher: Pick<Watcher, "viewed">;
   debounceMs?: number;
+  timers?: Timers;
 }) {
   const statuses = new Map<string, string>();
-  const waiting = new Map<string, ReturnType<typeof setTimeout>>();
+  const waiting = new Map<string, unknown>();
 
   async function seedUnheardStatuses() {
     try {
@@ -96,10 +98,10 @@ export function createNotifier({
     const previous = statuses.get(paneId);
     if (previous === status) return;
     statuses.set(paneId, status);
-    clearTimeout(waiting.get(paneId));
+    timers.clearTimeout(waiting.get(paneId));
     waiting.delete(paneId);
     const transition = transitionOf(previous, status);
-    if (transition) waiting.set(paneId, setTimeout(() => notify(paneId, transition), debounceMs));
+    if (transition) waiting.set(paneId, timers.setTimeout(() => notify(paneId, transition), debounceMs));
   }
 
   function onEvent(event: LiveEvent) {
@@ -110,7 +112,7 @@ export function createNotifier({
   return {
     start: () => events.subscribe(onEvent),
     stop() {
-      for (const timer of waiting.values()) clearTimeout(timer);
+      for (const timer of waiting.values()) timers.clearTimeout(timer);
       waiting.clear();
     },
   };

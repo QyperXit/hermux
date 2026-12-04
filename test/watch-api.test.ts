@@ -7,6 +7,8 @@ import { readerHtml, shellHtml } from "../web/reader.js";
 import { makeFakeHerdr } from "./fake-herdr";
 import { WEB } from "./support/agents";
 import { alive, makeFakeEvents, until, type FakeEvents } from "./support/fake-events";
+import { settle as flush } from "./support/fake-dom";
+import { fakeClock } from "./support/key-bar";
 import { fullFrame } from "./support/frames";
 import { ALLOWED_LOGIN, auditCalls } from "./support/http";
 
@@ -48,8 +50,14 @@ async function setup() {
   const socket = makeFakeEvents();
   eventFakes.push(socket);
   const real = createHerdr(fake.bin);
+  const reads: Promise<unknown>[] = [];
   const herdr: typeof real = {
     ...real,
+    readStyled(...args) {
+      const read = real.readStyled(...args);
+      reads.push(read);
+      return read;
+    },
     pane: async (paneId, ...rest) => {
       const pane = await real.pane(paneId, ...rest);
       const at = holds.indexOf(paneId);
@@ -64,7 +72,25 @@ async function setup() {
   hubs.push(hub);
   hub.start();
   await until(() => hub.isLive());
-  const watcher = createWatcher({ herdr, debounceMs: 10, graceMs: 50, retryMs: { first: 20, max: 80 } });
+  const clock = fakeClock();
+  const watcher = createWatcher({ herdr, debounceMs: 10, graceMs: 50, retryMs: { first: 20, max: 80 }, timers: clock.timers });
+  // The watcher's time passes, and then the reads of herdr, a real process, that it started end.
+  const elapse = async (ms: number) => {
+    await flush();
+    clock.advance(ms);
+    await Promise.allSettled(reads.splice(0));
+    await flush();
+  };
+  // Frames come from herdr's observe process when they come, so the debounce passes at every look.
+  const debounced = (ok: () => boolean, what: string) =>
+    until(
+      () => {
+        clock.advance(10);
+        return ok();
+      },
+      3_000,
+      what,
+    );
   watchers.push(watcher);
   const app = createApp({ herdr, allowedLogin: ALLOWED_LOGIN, webRoot: WEB, events: hub, watcher });
   const request = (method: string, path: string, { body, headers = {}, login = ALLOWED_LOGIN }: { body?: string; headers?: Record<string, string>; login?: string | null } = {}) => {
@@ -91,7 +117,7 @@ async function setup() {
     page.id = JSON.parse(/event: stream\ndata: (.*)\n/.exec(page.text)![1]).id;
     return Object.assign(page, { pump, events: () => eventsOf(page.text) });
   }
-  return { fake, watcher, request, watch, open, hold, held };
+  return { fake, watcher, request, watch, open, hold, held, elapse, debounced };
 }
 
 const eventsOf = (text: string) =>
@@ -107,13 +133,13 @@ const outputs = (page: { events: () => { type: string; data: Record<string, unkn
 
 describe("watching a pane's output on the page's stream", () => {
   test("the stream names itself first; a watch for that name streams the pane's output, as the output endpoint returns it", async () => {
-    const { watch, open, request, fake } = await setup();
+    const { watch, open, request, fake, debounced } = await setup();
     const page = await open();
     expect(page.text.startsWith(`retry: 2000\n\nevent: stream\ndata: {"id":"${page.id}"}\n\nevent: live\n`)).toBe(true);
     expect(page.id).toMatch(/^[0-9a-f-]{36}$/);
     const response = await watch("POST", "w1:p1", page.id);
     expect([response.status, await response.json()]).toEqual([200, { ok: true }]);
-    await until(() => outputs(page).length === 1, 3_000, "the output");
+    await debounced(() => outputs(page).length === 1, "the output");
     const polled = (await (await request("GET", "/api/terminals/w1%3Ap1/output")).json()).text;
     expect(polled).toBe(STYLED);
     expect(page.events().filter((event) => event.type === "watch" || "text" in event.data)).toEqual([
@@ -125,12 +151,12 @@ describe("watching a pane's output on the page's stream", () => {
   });
 
   test("only the connection viewing a pane gets its output; one viewing nothing gets none", async () => {
-    const { watch, open } = await setup();
+    const { watch, open, elapse, debounced } = await setup();
     const [one, two, none] = [await open(), await open(), await open()];
     await watch("POST", "w1:p1", one.id);
     await watch("POST", "w1:p2", two.id);
-    await until(() => outputs(one).length === 1 && outputs(two).length === 1, 3_000, "both outputs");
-    await Bun.sleep(60);
+    await debounced(() => outputs(one).length === 1 && outputs(two).length === 1, "both outputs");
+    await elapse(10);
     expect(outputs(one).map((event) => event.data.pane_id)).toEqual(["w1:p1"]);
     expect(outputs(two).map((event) => event.data.pane_id)).toEqual(["w1:p2"]);
     expect(none.events().filter((event) => event.type === "output" || event.type === "watch")).toEqual([]);
@@ -138,14 +164,17 @@ describe("watching a pane's output on the page's stream", () => {
   });
 
   test("a closed stream drops its watch, and the observe stream's process stops after the grace period", async () => {
-    const { watch, open, watcher, fake } = await setup();
+    const { watch, open, watcher, fake, elapse, debounced } = await setup();
     const page = await open();
     await watch("POST", "w1:p1", page.id);
-    await until(() => outputs(page).length === 1, 3_000, "the output");
+    await debounced(() => outputs(page).length === 1, "the output");
     const [pid] = fake.observers();
     expect(watcher.watched()).toEqual(["w1:p1"]);
     await page.reader.cancel();
-    await until(() => watcher.watched().length === 0, 2_000, "the watch to go");
+    await elapse(49);
+    expect(watcher.watched()).toEqual(["w1:p1"]);
+    await elapse(1);
+    expect(watcher.watched()).toEqual([]);
     await until(() => {
       try {
         process.kill(pid, 0);
@@ -159,21 +188,22 @@ describe("watching a pane's output on the page's stream", () => {
   });
 
   test("DELETE ends the watch; a DELETE for a pane it doesn't watch changes nothing", async () => {
-    const { watch, open, watcher } = await setup();
+    const { watch, open, watcher, elapse, debounced } = await setup();
     const page = await open();
     await watch("POST", "w1:p1", page.id);
-    await until(() => outputs(page).length === 1, 3_000, "the output");
+    await debounced(() => outputs(page).length === 1, "the output");
     expect([(await watch("DELETE", "w1:p2", page.id)).status]).toEqual([200]);
-    await Bun.sleep(100);
+    await elapse(50);
     expect(watcher.watched()).toEqual(["w1:p1"]);
     const response = await watch("DELETE", "w1:p1", page.id);
     expect([response.status, await response.json()]).toEqual([200, { ok: true }]);
-    await until(() => watcher.watched().length === 0, 2_000, "the watch to go");
+    await elapse(50);
+    expect(watcher.watched()).toEqual([]);
     await page.reader.cancel();
   });
 
   test("every guard applies: the login (403), other sites, JSON only, a real stream and a real pane; nothing is observed", async () => {
-    const { request, open, watcher, fake } = await setup();
+    const { request, open, watcher, fake, elapse } = await setup();
     const page = await open();
     const body = JSON.stringify({ stream: page.id });
     const json = { "content-type": "application/json" };
@@ -203,7 +233,7 @@ describe("watching a pane's output on the page's stream", () => {
     // The stream itself: 403 without the login, refused from other sites.
     expect((await request("GET", "/api/events", { login: "someone.else@example.com" })).status).toBe(403);
     expect((await request("GET", "/api/events", { headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
-    await Bun.sleep(50);
+    await elapse(50);
     expect(watcher.watched()).toEqual([]);
     expect(fake.calls().filter((call) => call[0] === "terminal")).toEqual([]);
     expect(page.events().filter((event) => event.type === "watch" || event.type === "output")).toEqual([]);
@@ -213,16 +243,16 @@ describe("watching a pane's output on the page's stream", () => {
 
 describe("a watch request that is still pending when its stream changes", () => {
   test("the stream closes first: nothing is watched after the grace period and no observe process is left", async () => {
-    const { watch, open, watcher, fake, hold, held } = await setup();
+    const { watch, open, watcher, fake, hold, held, elapse } = await setup();
     const page = await open();
     hold("w1:p1");
     const post = watch("POST", "w1:p1", page.id);
     await until(() => held.length === 1, 2_000, "the request to wait");
     await page.reader.cancel();
-    await Bun.sleep(20);
+    await flush();
     held[0].release();
     const answer = await post;
-    await Bun.sleep(300);
+    await elapse(50);
     expect(watcher.watched()).toEqual([]);
     expect(fake.observers().filter(alive)).toEqual([]);
     expect(fake.calls().filter((call) => call[0] === "terminal")).toEqual([]);
@@ -230,7 +260,7 @@ describe("a watch request that is still pending when its stream changes", () => 
   });
 
   test("a DELETE lands first: the page no longer views the pane, so nothing is watched after the grace period", async () => {
-    const { watch, open, watcher, fake, hold, held } = await setup();
+    const { watch, open, watcher, fake, hold, held, elapse } = await setup();
     const page = await open();
     hold("w1:p1");
     const post = watch("POST", "w1:p1", page.id);
@@ -238,7 +268,7 @@ describe("a watch request that is still pending when its stream changes", () => 
     expect((await watch("DELETE", "w1:p1", page.id)).status).toBe(200);
     held[0].release();
     expect((await post).status).toBe(200);
-    await Bun.sleep(300);
+    await elapse(50);
     expect(watcher.watched()).toEqual([]);
     expect(fake.observers().filter(alive)).toEqual([]);
     expect(page.events().filter((event) => event.type === "output" || event.type === "watch")).toEqual([]);
@@ -246,16 +276,16 @@ describe("a watch request that is still pending when its stream changes", () => 
   });
 
   test("a later watch for another pane finishes first: only that pane is watched, and the first one's observe process stops", async () => {
-    const { watch, open, watcher, fake, hold, held } = await setup();
+    const { watch, open, watcher, fake, hold, held, elapse, debounced } = await setup();
     const page = await open();
     hold("w1:p1");
     const first = watch("POST", "w1:p1", page.id);
     await until(() => held.length === 1, 2_000, "the first request to wait");
     expect((await watch("POST", "w1:p2", page.id)).status).toBe(200);
-    await until(() => outputs(page).some((event) => event.data.pane_id === "w1:p2"), 3_000, "the second pane's output");
+    await debounced(() => outputs(page).some((event) => event.data.pane_id === "w1:p2"), "the second pane's output");
     held[0].release();
     expect((await first).status).toBe(200);
-    await Bun.sleep(300);
+    await elapse(50);
     expect(watcher.watched()).toEqual(["w1:p2"]);
     expect(fake.observers().filter(alive)).toHaveLength(1);
     expect(outputs(page).map((event) => event.data.pane_id)).toEqual(["w1:p2"]);
@@ -265,10 +295,10 @@ describe("a watch request that is still pending when its stream changes", () => 
 
 describe("streamed and polled text render the same", () => {
   test("the same screen by the event path and by the poll renders identical Reader and shell HTML", async () => {
-    const { watch, open, request } = await setup();
+    const { watch, open, request, debounced } = await setup();
     const page = await open();
     await watch("POST", "w1:p1", page.id);
-    await until(() => outputs(page).length === 1, 3_000, "the output");
+    await debounced(() => outputs(page).length === 1, "the output");
     const streamed = String(outputs(page)[0].data.text);
     const polled = (await (await request("GET", "/api/terminals/w1%3Ap1/output")).json()).text;
     expect(readerHtml(streamed)).toBe(readerHtml(polled));

@@ -18,6 +18,8 @@ export const OBSERVE_ROWS = 300;
 export type WatchEvent = { type: "output"; pane_id: string; text: string } | { type: "watch"; pane_id: string; streaming: boolean };
 export type Viewer = (event: WatchEvent) => void;
 
+export type Timers = { setTimeout(run: () => void, ms: number): unknown; clearTimeout(id: unknown): void };
+
 type Watched = {
   paneId: string;
   viewers: Set<Viewer>;
@@ -31,9 +33,9 @@ type Watched = {
   changedDuringRead: boolean;
   wait: number;
   closed: boolean;
-  debounce?: ReturnType<typeof setTimeout>;
-  retry?: ReturnType<typeof setTimeout>;
-  grace?: ReturnType<typeof setTimeout>;
+  debounce?: unknown;
+  retry?: unknown;
+  grace?: unknown;
 };
 
 const reportedRows = (pane: Pane) => {
@@ -109,6 +111,7 @@ export function createWatcher({
   debounceMs = 40,
   graceMs = 5_000,
   retryMs = { first: 500, max: 10_000 },
+  timers = { setTimeout, clearTimeout },
 }: {
   herdr: Pick<Herdr, "pane" | "observe" | "readStyled">;
   cols?: number;
@@ -116,6 +119,7 @@ export function createWatcher({
   debounceMs?: number;
   graceMs?: number;
   retryMs?: { first: number; max: number };
+  timers?: Timers;
 }) {
   const watched = new Map<string, Watched>();
   const viewing = new Map<Viewer, string>();
@@ -137,7 +141,7 @@ export function createWatcher({
   }
 
   function endStream(entry: Watched) {
-    clearTimeout(entry.debounce);
+    timers.clearTimeout(entry.debounce);
     entry.debounce = undefined;
     entry.observation?.stop();
     entry.observation = null;
@@ -148,8 +152,8 @@ export function createWatcher({
 
   function close(entry: Watched) {
     entry.closed = true;
-    clearTimeout(entry.retry);
-    clearTimeout(entry.grace);
+    timers.clearTimeout(entry.retry);
+    timers.clearTimeout(entry.grace);
     endStream(entry);
     watched.delete(entry.paneId);
   }
@@ -159,8 +163,8 @@ export function createWatcher({
     endStream(entry);
     setStreaming(entry, false);
     console.error(`Live output: the stream of ${entry.paneId} stopped (${errorMessage(error)}). Retrying.`);
-    clearTimeout(entry.retry);
-    entry.retry = setTimeout(() => open(entry), entry.wait);
+    timers.clearTimeout(entry.retry);
+    entry.retry = timers.setTimeout(() => open(entry), entry.wait);
     entry.wait = Math.min(entry.wait * 2, retryMs.max);
   }
 
@@ -182,7 +186,7 @@ export function createWatcher({
     if (frame.width !== term.cols || frame.height !== term.rows) term.resize(frame.width, frame.height);
     term.write(frame.bytes, () => {
       if (!isCurrent(entry, run) || entry.debounce) return;
-      entry.debounce = setTimeout(() => {
+      entry.debounce = timers.setTimeout(() => {
         entry.debounce = undefined;
         look(entry, run, term);
       }, debounceMs);
@@ -237,8 +241,8 @@ export function createWatcher({
     if (!entry) return;
     entry.viewers.delete(viewer);
     if (entry.viewers.size) return;
-    clearTimeout(entry.grace);
-    entry.grace = setTimeout(() => close(entry), graceMs);
+    timers.clearTimeout(entry.grace);
+    entry.grace = timers.setTimeout(() => close(entry), graceMs);
   }
 
   return {
@@ -253,7 +257,7 @@ export function createWatcher({
         watched.set(paneId, entry);
         open(entry);
       }
-      clearTimeout(entry.grace);
+      timers.clearTimeout(entry.grace);
       entry.grace = undefined;
       entry.viewers.add(viewer);
       if (entry.toldStreaming && entry.lastPushedText !== null) {

@@ -5,6 +5,8 @@ import { OBSERVE_COLS, OBSERVE_ROWS, createWatcher, screenText, type WatchEvent,
 import { makeFakeHerdr } from "./fake-herdr";
 import { decoded, fullFrame, partialFrame } from "./support/frames";
 import { alive, until } from "./support/fake-events";
+import { settle as flush } from "./support/fake-dom";
+import { fakeClock } from "./support/key-bar";
 import { auditCalls } from "./support/http";
 
 const ESC = "\x1b";
@@ -82,13 +84,14 @@ function setup({ graceMs = 60, debounceMs = 10, retryMs = { first: 20, max: 80 }
   const texts = new Map<string, string>();
   let readFailure: HerdrError | null = null;
   let paneFailure: HerdrError | null = null;
+  const clock = fakeClock();
   const herdr: Pick<Herdr, "pane" | "observe" | "readStyled"> = {
     pane: async (paneId) => {
       if (paneFailure) throw paneFailure;
       return { pane_id: paneId, scroll: { viewport_rows: 4 } };
     },
     observe: (paneId, size, handlers) => {
-      const observation = { paneId, size, handlers, stopped: false, at: Date.now() };
+      const observation = { paneId, size, handlers, stopped: false, at: clock.timers.now() };
       observations.push(observation);
       return { stop: () => void (observation.stopped = true) };
     },
@@ -98,7 +101,7 @@ function setup({ graceMs = 60, debounceMs = 10, retryMs = { first: 20, max: 80 }
       return texts.get(paneId) ?? `text of ${paneId}`;
     },
   };
-  const watcher = createWatcher({ herdr, cols: 30, minRows, graceMs, debounceMs, retryMs });
+  const watcher = createWatcher({ herdr, cols: 30, minRows, graceMs, debounceMs, retryMs, timers: clock.timers });
   watchers.push(watcher);
   const viewer = () => {
     const heard: WatchEvent[] = [];
@@ -107,6 +110,7 @@ function setup({ graceMs = 60, debounceMs = 10, retryMs = { first: 20, max: 80 }
   const current = (paneId: string) => observations.filter((observation) => observation.paneId === paneId && !observation.stopped);
   return {
     watcher,
+    clock,
     observations,
     reads,
     texts,
@@ -119,8 +123,12 @@ function setup({ graceMs = 60, debounceMs = 10, retryMs = { first: 20, max: 80 }
       if (!observation) throw new Error(`No open stream of ${paneId}`);
       observation.handlers.frame(decoded(frame));
     },
-    // Waits past the debounce and the read it may start.
-    settle: () => Bun.sleep(debounceMs * 4),
+    // Lets the emulator take the frames, then passes the debounce and the read it may start.
+    async settle() {
+      await flush();
+      clock.advance(debounceMs);
+      await flush();
+    },
   };
 }
 
@@ -135,7 +143,7 @@ describe("the watcher", () => {
     await until(() => world.observations.length === 1);
     expect(world.observations[0].size).toEqual({ cols: 30, rows: OBSERVE_ROWS });
     world.watcher.watch(second, "w1:p1");
-    await Bun.sleep(20);
+    await flush();
     expect(world.observations).toHaveLength(1);
     expect(world.watcher.watched()).toEqual(["w1:p1"]);
     world.frame("w1:p1", fullFrame(SCREEN));
@@ -297,19 +305,21 @@ describe("the watcher", () => {
     await until(() => world.observations.length === 1);
     world.watcher.unwatch(first);
     world.watcher.unwatch(second);
-    await Bun.sleep(40);
+    world.clock.advance(40);
     expect(world.observations[0].stopped).toBe(false);
     world.watcher.watch(first, "w1:p1");
-    await Bun.sleep(120);
+    world.clock.advance(120);
+    await flush();
     expect(world.observations).toHaveLength(1);
     expect(world.observations[0].stopped).toBe(false);
     world.watcher.unwatch(first, "w1:p2");
-    await Bun.sleep(120);
+    world.clock.advance(120);
     expect(world.observations[0].stopped).toBe(false);
     world.watcher.unwatch(first, "w1:p1");
-    await Bun.sleep(40);
+    world.clock.advance(79);
     expect(world.observations[0].stopped).toBe(false);
-    await until(() => world.observations[0].stopped, 1_000, "the stream to stop");
+    world.clock.advance(1);
+    expect(world.observations[0].stopped).toBe(true);
     expect(world.watcher.watched()).toEqual([]);
     world.watcher.watch(second, "w1:p1");
     await until(() => world.observations.length === 2);
@@ -321,7 +331,11 @@ describe("the watcher", () => {
     world.watcher.watch(viewer, "w1:p1");
     await until(() => world.observations.length === 1);
     world.watcher.watch(viewer, "w1:p2");
-    await until(() => world.observations.length === 2 && world.observations[0].stopped, 1_000, "the swap");
+    await until(() => world.observations.length === 2);
+    world.clock.advance(29);
+    expect(world.observations[0].stopped).toBe(false);
+    world.clock.advance(1);
+    expect(world.observations[0].stopped).toBe(true);
     expect(world.watcher.watched()).toEqual(["w1:p2"]);
     world.frame("w1:p2", fullFrame(SCREEN));
     await world.settle();
@@ -337,15 +351,25 @@ describe("the watcher", () => {
     await world.settle();
     viewer.heard.length = 0;
 
+    const failedAt = world.clock.timers.now();
     world.observations[0].handlers.end(new HerdrError("herdr_failed", "herdr exited with status 1"));
     expect(viewer.heard).toEqual([{ type: "watch", pane_id: "w1:p1", streaming: false }]);
-    await until(() => world.observations.length === 2, 1_000, "a retry");
+    world.clock.advance(30);
+    await flush();
+    expect(world.observations).toHaveLength(2);
     world.observations[1].handlers.end(new HerdrError("herdr_failed", "again"));
-    await until(() => world.observations.length === 3, 1_000, "a second retry");
+    world.clock.advance(60);
+    await flush();
+    expect(world.observations).toHaveLength(3);
     world.observations[2].handlers.end(new HerdrError("herdr_failed", "again"));
-    await until(() => world.observations.length === 4, 1_000, "a third retry");
-    const gaps = [1, 2, 3].map((index) => world.observations[index].at - world.observations[index - 1].at);
-    expect([gaps[0] >= 28, gaps[1] >= 58, gaps[2] >= 58, gaps[2] < 100]).toEqual([true, true, true, true]);
+    world.clock.advance(59);
+    await flush();
+    expect(world.observations).toHaveLength(3);
+    world.clock.advance(1);
+    await flush();
+    expect(world.observations).toHaveLength(4);
+    const gaps = [1, 2, 3].map((index) => world.observations[index].at - (index === 1 ? failedAt : world.observations[index - 1].at));
+    expect(gaps).toEqual([30, 60, 60]);
     world.observations[0].handlers.end(new HerdrError("herdr_failed", "late"));
     expect(viewer.heard).toEqual([{ type: "watch", pane_id: "w1:p1", streaming: false }]);
 
@@ -362,10 +386,16 @@ describe("the watcher", () => {
     const world = setup({ retryMs: { first: 20, max: 20 } });
     world.failPane(new HerdrError("pane_not_found", "pane w1:p1 not found"));
     world.watcher.watch(world.viewer(), "w1:p1");
-    await Bun.sleep(80);
+    for (let tries = 0; tries < 4; tries++) {
+      await flush();
+      world.clock.advance(20);
+    }
+    await flush();
     expect(world.observations).toEqual([]);
     world.failPane(null);
-    await until(() => world.observations.length === 1, 1_000, "a stream once the pane answers");
+    world.clock.advance(20);
+    await flush();
+    expect(world.observations).toHaveLength(1);
   });
 
   test("a read that fails is like a failed poll: the viewers poll (and show its error); the next change reads again and streams", async () => {
