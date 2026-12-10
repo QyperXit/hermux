@@ -34,24 +34,27 @@ const isChrome = (line: string) =>
   TOOL_TIMER.test(line) ||
   isUsage(line);
 
-// Atomic 0.9.90's own notices: the model switched, the context cleared.
-const NOTICE = /^\s*(?:Model: \S+\/\S+(?: {2}\S+)?|⚛ Context cleared\b.*)$/;
+// Atomic 0.9.90's own notices: the model switched, the context cleared;
+// since 0.11 its folded run of background notices, "▸ 7 finished — latest:
+// pip: cedar" or "▸ 9 agent updates · 7 finished · 2 resumed" (▾ opened).
+const NOTICE = /^\s*(?:Model: \S+\/\S+(?: {2}\S+)?|⚛ Context cleared\b.*|[▸▾] \d+ (?:finished|resumed|messages?|heartbeats?|agent updates)\b.*)$/;
 // Its start banner, from the top of its logo ("… Atomic v0.9.90"): the logo,
 // lists such as [Skills], warnings, the update notice and its rules.
 const LOGO = /[█░▙▟▛▜]/;
 const LOGO_TOP = /[█▙▟] .*\bAtomic v\d+\.\d+\.\d+$/;
 const BANNER_LIST = /^\[\w[\w ]*\]$/;
-const BANNER_ROW = /^(?:Update Available|New version \S+ is available\b.*|Changelog: .*)$/;
+const BANNER_ROW = /^(?:Update Available|New version \S+ is available\b.*|Changelog: .*|Model scope: .*)$/;
 // A warning wraps on a narrow pane; its rows run to the next rule or blank row.
 const WARNING = /^Warning: /;
 // A running tool's ticking time, and the expand hint after a row.
 const RUNNING_TOOL = /^(\s*∀ \S.*\)) · \d+(?:s|m \d+s|h \d+m)$/;
 const EXPAND = /\s+\(ctrl\+o to expand\)$/;
 // Atomic 0.10's hint under a subagent's notice, "(ctrl+o for prompt, tool calls
-// and full result)", alone or as the notice's only output row, and a message
+// and full result)", or under a finished background command, "(ctrl+o to
+// expand)", alone or as the notice's only output row, and a message
 // queued for the agent on screen, "Steering: …" over "↳ alt+up to edit all
 // queued messages".
-const HINT_ROW = /^\s*(?:⎿\s+)?\(ctrl\+o for [^)]*\)\s*$/;
+const HINT_ROW = /^\s*(?:⎿\s+)?\(ctrl\+o (?:for [^)]*|to expand)\)\s*$/;
 const QUEUED = /^\s*(?:(?:Steering|Follow-up): \S.*|↳ alt\+up to edit\b.*)$/;
 
 function afterBanner(rows: Row[]): number {
@@ -99,15 +102,16 @@ function lineOf({ rows, chromeStart, question, atomic0990 }: Screen, waiting: Wa
   return null;
 }
 
-// The Latest line, whether the screen shows a subagent of Atomic 0.10
-// waiting for an answer (its agent needs you while herdr says it works),
+// The Latest line, whether the screen shows a question or a subagent of
+// Atomic 0.10 waiting for an answer (its agent needs you while herdr says
+// it works, as it does while a helper or background command still runs),
 // the helpers it shows paused with nothing else at work (its agent is
 // paused while herdr says it works), and whether it may hide a paused
 // helper that only Atomic's saved session can confirm.
 export function readLook(text: string): { line: string | null; waiting: boolean; paused: Paused | null; unlisted: boolean } {
   const screen = readScreen(text);
   const waiting = waitingSubagent(screen);
-  return { line: lineOf(screen, waiting), waiting: waiting !== null, paused: waiting ? null : pausedHelpers(screen), unlisted: !waiting && mayHidePaused(screen) };
+  return { line: lineOf(screen, waiting), waiting: waiting !== null || screen.question !== null, paused: waiting ? null : pausedHelpers(screen), unlisted: !waiting && mayHidePaused(screen) };
 }
 
 export function shellLatestLine(text: string): string | null {

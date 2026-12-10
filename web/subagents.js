@@ -45,6 +45,8 @@ const SEE_SUBAGENTS = / · \/tasks to see subagents · \? keys\s*$/;
 export const ASKING = /^needs input\b/;
 export const PAUSED = /^paused\b/;
 const ENDED = /^(?:done|failed|stopped)\b/;
+// Since Atomic 0.11 a helper waiting for a free slot: "○ scribe  ‹task›  queued".
+const QUEUED = /^queued\b/;
 // A /tasks row, " ❯ ‖ asker  ‹model›  ‹task›  paused · 25s", and its title's counts.
 const TASKS_ROW = new RegExp(String.raw`^ (${CURSOR_MARK}| ) (\S) (\S+)(?: {2,}(\S.*?))?\s*$`, "u");
 const TASKS_COUNTS = /^ Tasks {2}(\S.*?)\s*$/;
@@ -183,13 +185,17 @@ export function taskRows(screen) {
 /** @param {string | null} state a helper row's state column */
 export const isPausedState = (state) => PAUSED.test(state ?? "");
 
+// A helper queued behind the paused ones (not a queued shell): it can't start while they rest.
+/** @param {{ name: string, state: string | null }} row */
+const isQueuedHelper = (row) => QUEUED.test(row.state ?? "") && row.name !== "shell";
+
 /**
  * @param {{ name: string, state: string | null }[]} rows the helpers' rows
  * @returns {Paused | null}
  */
 function onlyPaused(rows) {
   const paused = rows.filter((row) => isPausedState(row.state));
-  const rest = rows.every((row) => isPausedState(row.state) || ENDED.test(row.state ?? ""));
+  const rest = rows.every((row) => isPausedState(row.state) || isQueuedHelper(row) || ENDED.test(row.state ?? ""));
   return paused.length && rest ? { names: paused.map((row) => row.name) } : null;
 }
 
@@ -214,7 +220,7 @@ function tasksPaused(screen) {
   if (working.some((part) => !part || (part[2] !== "working" && part[2] !== "done"))) return null;
   const paused = onlyPaused(rows);
   const count = working.find((part) => part?.[2] === "working");
-  return paused && count && Number(count[1]) === paused.names.length ? paused : null;
+  return paused && count && Number(count[1]) === paused.names.length + rows.filter(isQueuedHelper).length ? paused : null;
 }
 
 // Main's turn over, its prompt free, no question and no helper waiting, as
@@ -230,10 +236,10 @@ function mainAtRest(screen) {
 
 // Helpers Atomic 0.10 paused (Esc on a shown subagent) and nothing else of
 // its left at work, as the screen proves it: main at rest with the agent
-// panel holding only paused (‖) and finished rows, or /tasks, after main's
-// turn, counting only paused helpers as working. Atomic still tells herdr
-// it works then. Null in any doubt: a running, waiting or queued row, a
-// shell, a row out of view, a question.
+// panel holding only paused (‖), queued and finished rows, or /tasks, after
+// main's turn, counting only paused and queued helpers as working. Atomic
+// still tells herdr it works then. Null in any doubt: a running or waiting
+// row, a shell, a row out of view, a question, no paused row.
 /**
  * @param {Screen} screen
  * @returns {Paused | null}

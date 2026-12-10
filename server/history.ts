@@ -5,7 +5,8 @@
 // Nothing writes, checkpoints, vacuums or locks it for writing.
 import { Database } from "bun:sqlite";
 import { MAX_ANCHOR_CHARS, MAX_ANCHORS, holdsAnchor, pipeTables, withoutLinkTargets, type PipeTable } from "../web/pipe-table.js";
-import { plainText } from "../web/screen.js";
+import { plainText, readScreen } from "../web/screen.js";
+import { promptState, shownAgent } from "../web/subagents.js";
 import { CONTROL, matchKey } from "../web/wrap.js";
 import { HerdrError, isRecord, parseJson, type Agent, type Herdr } from "./herdr";
 
@@ -18,6 +19,8 @@ const MAX_CANDIDATES = 40;
 const MATCH_MIN_KEY_CHARS = 24;
 const JOIN_MIN_KEY_CHARS = 12;
 const JOIN_MISSES = 3;
+// How many replies before a session's latest are tried when the latest is too short to match.
+const EARLIER_REPLIES = 4;
 const SUMMARY_MAX = 80;
 const TABLE_SESSIONS = 10;
 const TABLE_ENTRIES = 60;
@@ -101,6 +104,7 @@ export function openSessionStore(path: string) {
         return [row.id];
       }),
     isInternal: (sessionId: string) => internal.has(sessionId),
+    sourcesOf: (sessionId: string): string[] => [...new Set(segmentsOf(sessionId).map((segment) => segment.source))],
     // Only the entries the session stores itself (a fork's after its fork
     // point): a pane is matched by these, so a new fork doesn't match its parent's words.
     ownEntriesBefore: (sessionId: string, before: number, limit: number): EntryRow[] => stored(sessionId, 0, before, limit),
@@ -150,6 +154,11 @@ function pausedHelperNames(records: Record<string, unknown>[]): string[] {
   const latest = new Map<string, Record<string, unknown>>();
   for (const record of records) if (typeof record.childId === "string" && !latest.has(record.childId)) latest.set(record.childId, record);
   return [...latest.values()].flatMap((record) => (record.state === "running" && record.pausedByUser === true && typeof record.agent === "string" ? [record.agent] : []));
+}
+
+function showsMain(text: string): boolean {
+  const screen = readScreen(text);
+  return screen.atomic0990 && promptState(screen) !== null && shownAgent(screen) === null;
 }
 
 const folderOf = (agent: Agent) => (typeof agent.cwd === "string" ? agent.cwd : "");
@@ -309,7 +318,10 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     }
   }
 
+  // The words a session is matched by: its latest reply's, or while that is
+  // too short to tell sessions apart ("Noted."), one of the replies before it.
   function latestTextKeys(s: SessionStore, session: string): string[] {
+    let earlier = 0;
     for (const message of walk(s, session, Number.MAX_SAFE_INTEGER, { lowestSeqRead: 0, reachedSessionStart: false }, true)) {
       if (message.role !== "assistant") continue;
       const text = message.blocks.flatMap((block) => (block.kind === "text" ? [block.text] : [])).join("\n");
@@ -317,7 +329,8 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
       const lines = text.split("\n").map((line) => matchKey(withoutLinkTargets(line))).filter((key) => key.length >= MATCH_MIN_KEY_CHARS);
       if (lines.length) return lines;
       const whole = matchKey(withoutLinkTargets(text));
-      return whole.length >= JOIN_MIN_KEY_CHARS ? [whole] : [];
+      if (whole.length >= JOIN_MIN_KEY_CHARS) return [whole];
+      if (earlier++ >= EARLIER_REPLIES) return [];
     }
     return [];
   }
@@ -325,7 +338,7 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
   const shows = (s: SessionStore, session: string, screen: string) => latestTextKeys(s, session).some((key) => screen.includes(key));
   const sessionsShown = (s: SessionStore, cwd: string, screen: string) => s.candidates(cwd).filter((session) => shows(s, session, screen));
 
-  function match(s: SessionStore, paneId: string, cwd: string, screen: string): string | "no_match" | "ambiguous" {
+  function match(s: SessionStore, paneId: string, cwd: string, screen: string, main: boolean): string | "no_match" | "ambiguous" {
     // A helper's own session is matched again once the screen changes: main
     // may have come back, quoting the helper's words.
     const cached = matches.get(paneId);
@@ -336,8 +349,10 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     unmatched.delete(paneId);
     const shown = sessionsShown(s, cwd, screen);
     const found = shown.length > 1 ? withoutNamedHelpers(s, shown) : shown;
-    if (found.length !== 1) {
-      const reason = found.length ? "ambiguous" : "no_match";
+    // Main's chat only quotes a helper's words: a helper's session alone is not main's.
+    const quoted = found.length === 1 && main && s.isInternal(found[0]);
+    if (found.length !== 1 || quoted) {
+      const reason = found.length > 1 ? "ambiguous" : "no_match";
       unmatched.set(paneId, { cwd, screen, reason });
       return reason;
     }
@@ -364,7 +379,8 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
   // names, stays.
   function withoutNamedHelpers(s: SessionStore, shown: string[]): string[] {
     const shownSet = new Set(shown);
-    const namesAsHelper = (namer: string, session: string) => ownOf(s, namer).some((record) => record.childSessionId === session);
+    // A fork's helpers from before its fork point are named in the records of the sessions it shares history with.
+    const namesAsHelper = (namer: string, session: string) => [namer, ...s.sourcesOf(namer)].some((owner) => ownOf(s, owner).some((record) => record.childSessionId === session));
     const isNamedHelper = (session: string) => {
       const parent = s.parentOf(session);
       if (parent !== null) return shownSet.has(parent) && namesAsHelper(parent, session);
@@ -435,7 +451,7 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
       if (!s) return { history: null, reason: "unavailable" };
       const cwd = folderOf(agent);
       const screen = matchKey(text);
-      const session = cwd ? match(s, paneId, cwd, screen) : "no_match";
+      const session = cwd ? match(s, paneId, cwd, screen, showsMain(text)) : "no_match";
       if (session === "no_match" || session === "ambiguous") return { history: null, reason: session };
 
       const cursor: ScanCursor = { lowestSeqRead: before ?? Number.MAX_SAFE_INTEGER, reachedSessionStart: false };

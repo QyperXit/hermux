@@ -55,7 +55,7 @@ A helper agent an Agent on Atomic 0.10 starts. Atomic lists its subagents in its
 _Avoid_: workflow, child, worker (that is one subagent's name)
 
 **Paused**:
-An Agent on Atomic 0.10 whose only unfinished Subagents are ones you paused (Esc on a shown Subagent) and whose own turn is over, as it is too when `atomic -c` restores a Session with a Subagent paused. herdr still calls it working; hermux reads it from main's screen, or when Atomic lists the helper nowhere, from its saved session, and shows "‖ Paused" in Activity, quietly: no lamp, no Inbox, no Notification. A message to the paused Subagent carries it on.
+An Agent on Atomic 0.10 whose only unfinished Subagents are ones you paused (Esc on a shown Subagent), and any queued behind them (Atomic 0.11), and whose own turn is over, as it is too when `atomic -c` restores a Session with a Subagent paused. herdr still calls it working; hermux reads it from main's screen, or when Atomic lists the helper nowhere, from its saved session, and shows "‖ Paused" in Activity, quietly: no lamp, no Inbox, no Notification. A message to the paused Subagent carries it on.
 _Avoid_: stopped (Atomic's word for a Subagent ended for good), idle, stuck
 
 **Paused card**:
@@ -81,7 +81,7 @@ _Avoid_: input, text box, other
 ## Notifications
 
 **Notification**:
-A push message to the phone when an Agent needs you (it is blocked, or a Subagent of it waits for an answer) or has finished (it went from working, or Paused, to done). It names the Agent's folder and name, and tapping it opens that Terminal. Not the Inbox, which is a list inside the app.
+A push message to the phone when an Agent needs you (it is blocked, its own question is on screen while its background work runs, or a Subagent of it waits for an answer) or has finished (it went from working, or Paused, to done). It names the Agent's folder and name, and tapping it opens that Terminal. Not the Inbox, which is a list inside the app.
 _Avoid_: alert, ping
 
 ## Home

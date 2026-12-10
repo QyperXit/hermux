@@ -9,6 +9,7 @@ import * as Q from "./support/atomic-0990-question";
 import * as A from "./support/atomic-0100";
 import * as A10 from "./support/atomic-01010";
 import * as A26 from "./support/atomic-01026";
+import * as A122 from "./support/atomic-0122";
 import { AGENTS, ATOMIC, CONFIG, BLOCKED_ATOMIC, PI, SHELLS, SHELL_PANE, keys, pane, path, prompt, setup, without } from "./support/terminals";
 
 type Call = string[];
@@ -445,6 +446,7 @@ describe.concurrent("text to an agent herdr calls working, as Atomic 0.10 is whi
     ["a subagent's question on a narrow pane", A.NARROWER_QUESTION_SCREEN],
     ["an older Atomic's question", Q.ASK_SCREEN],
     ["the trust prompt", Q.TRUST_SCREEN],
+    ["Atomic 0.12.2's main question while a helper still runs", A122.MAIN_QUESTION_HELPER_RUNNING_SCREEN],
   ];
   for (const [name, screen] of asked) {
     test(`with ${name} on screen, its typing field closed, the text is refused with 409 agent_blocked and nothing is sent`, async () => {
