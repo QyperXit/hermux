@@ -36,8 +36,12 @@ const isChrome = (line: string) =>
 
 // Atomic 0.9.90's own notices: the model switched, the context cleared;
 // since 0.11 its folded run of background notices, "▸ 7 finished — latest:
-// pip: cedar" or "▸ 9 agent updates · 7 finished · 2 resumed" (▾ opened).
-const NOTICE = /^\s*(?:Model: \S+\/\S+(?: {2}\S+)?|⚛ Context cleared\b.*|[▸▾] \d+ (?:finished|resumed|messages?|heartbeats?|agent updates)\b.*)$/;
+// pip: cedar" or "▸ 9 agent updates · 7 finished · 2 resumed" (▾ opened);
+// since 0.12.4 resumed helpers are named there, "▸ scribe-d72c15cb-1
+// resumed — message from envoy-3156124c-1" or "▸ 2 subagents resumed — …",
+// as in the two notices it folds: "↻ Woke scribe-d72c15cb-1 for a message
+// from …" and "◯ scribe-d72c15cb-1 resumed · message arrived".
+const NOTICE = /^\s*(?:Model: \S+\/\S+(?: {2}\S+)?|⚛ Context cleared\b.*|[▸▾] (?:\d+ (?:finished|resumed|messages?|heartbeats?|agent updates)|\S+(?: \S+)? resumed)\b.*|↻ Woke \S.*|◯ \S+(?: \S+)? resumed · \S.*)$/;
 // Its start banner, from the top of its logo ("… Atomic v0.9.90"): the logo,
 // lists such as [Skills], warnings, the update notice and its rules.
 const LOGO = /[█░▙▟▛▜]/;
@@ -56,6 +60,11 @@ const EXPAND = /\s+\(ctrl\+o to expand\)$/;
 // queued messages".
 const HINT_ROW = /^\s*(?:⎿\s+)?\(ctrl\+o (?:for [^)]*|to expand)\)\s*$/;
 const QUEUED = /^\s*(?:(?:Steering|Follow-up): \S.*|↳ alt\+up to edit\b.*)$/;
+// A task heartbeat's card: "♥ Task heartbeat · 2 tasks still running" over one
+// "⎿  shell task-1-1-14 sleep 150; echo first · 1m" row per task ("⎿  … +3
+// more" past five) and its hint, "/tasks to inspect · ctrl+o to expand" (on two
+// rows where the pane is narrow).
+const HEARTBEAT = /^\s*(?:♥ Task heartbeat\b.*|⎿ {2}(?:(?:shell|subagent) task-[\d-]+ .*|… \+\d+ more)|\/tasks to inspect(?: · ctrl\+o to expand)?|ctrl\+o to expand)$/;
 
 function afterBanner(rows: Row[]): number {
   const top = rows.findIndex((row) => LOGO_TOP.test(row.text));
@@ -89,7 +98,7 @@ export function latestLine(text: string): string | null {
 function lineOf({ rows, chromeStart, question, atomic0990 }: Screen, waiting: Waiting | null): string | null {
   if (question) return questionLine(question);
   if (waiting) return waitingLine(waiting);
-  const skipped = (row: Row) => isChrome(row.text) || (atomic0990 && (NOTICE.test(row.text) || HINT_ROW.test(row.text) || QUEUED.test(row.text)));
+  const skipped = (row: Row) => isChrome(row.text) || (atomic0990 && (NOTICE.test(row.text) || HINT_ROW.test(row.text) || QUEUED.test(row.text) || HEARTBEAT.test(row.text)));
   const stops = (row: Row) => skipped(row) || (atomic0990 && row.band === "tool");
   const first = atomic0990 ? afterBanner(rows) : 0;
   for (let i = chromeStart - 1; i >= first; i--) {
