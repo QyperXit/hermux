@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { latestLine, readLook } from "../server/latest-line";
+import { readerParts } from "../web/reader.js";
 import { readScreen } from "../web/screen.js";
 import { agentPanel, waitingSubagent } from "../web/subagents.js";
 import * as A from "./support/atomic-0125";
@@ -67,5 +68,74 @@ describe("Atomic 0.12.5: a task heartbeat's card is never the Latest line", () =
     expect(A.HEARTBEAT_SCREEN).toContain(task);
     const narrow = A.HEARTBEAT_SCREEN.replace(hint, "/tasks to inspect\u001b[0m\r\n \u001b[0m\u001b[38;5;240m     ctrl+o").replace(task, "… +3 more");
     expect(latestLine(narrow)).toBe("Two sleepers are running with heartbeats.");
+  });
+});
+
+describe("Atomic 0.12.5: a path broken across rows keeps its keys (D55)", () => {
+  // The copy, file and view keys on the Live screen, in order, as [key, path].
+  const keys = (text: string) => [...readerParts(text).join("").matchAll(/<button class="(copy|file|view)-key" type="button" data-(?:copy|file|view)="([^"]*)"/g)].map(([, key, path]) => [key, path]);
+  const bubble = "/home/you/Desktop/Workbench/main/extensions/idea-board/bubble";
+
+  test("broken mid-name, as in the reply of TODO-f435f1a7: the whole path has its copy and file keys, in the Message band and the reply", () => {
+    const path = `${bubble}/parallel-subagents-visual.html`;
+    expect(A.PATH_BROKEN_MID_NAME_SCREEN).toContain("parallel-subagents-visu \u001b[0m\r\n\u001b[0m\u001b[48;2;45;45;48m al.html");
+    expect(keys(A.PATH_BROKEN_MID_NAME_SCREEN)).toEqual([["copy", path], ["file", path], ["copy", path], ["file", path]]);
+    expect(latestLine(A.PATH_BROKEN_MID_NAME_SCREEN)).toBe(path);
+  });
+
+  test("broken on a \"/\": the next row's \"/parallel-subagents-visual.html\" goes on the path", () => {
+    const path = `${bubble}/visual-drafts-round-two/parallel-subagents-visual.html`;
+    expect(A.PATH_BROKEN_AT_SLASH_SCREEN).toContain("round-two \r\n /parallel-subagents-visual.html");
+    expect(keys(A.PATH_BROKEN_AT_SLASH_SCREEN)).toEqual([["copy", path], ["file", path]]);
+  });
+
+  test("a picture path broken mid-name gets its view key, and the words after it on the row stay words", () => {
+    const path = "/tmp/hermux-build/d55/lab/screens/phone-capture-of-the-live-screen-showing-a-wrapped-path.png";
+    expect(keys(A.PICTURE_PATH_BROKEN_SCREEN)).toEqual([["copy", path], ["view", path]]);
+    expect(readerParts(A.PICTURE_PATH_BROKEN_SCREEN).join("")).toContain(" and it opens in the viewer.");
+  });
+
+  test("in a list item, broken twice, and in the code colour", () => {
+    const listed = `${bubble}/parallel-subagents-visual.html`;
+    expect(keys(A.LIST_PATH_BROKEN_SCREEN)).toEqual([["copy", listed], ["file", listed]]);
+    const long = "/tmp/hermux-build/d55/lab/archive/2026/december/twelfth/morning-session/agents/subagents/parallel/visual-drafts/round-three/final-pick/owner-approved/phone-and-laptop/bubble-layout-notes-with-every-wrapped-path-case.md";
+    expect(keys(A.PATH_BROKEN_TWICE_SCREEN)).toEqual([["copy", long], ["file", long]]);
+    expect(keys(A.CODE_PATH_BROKEN_SCREEN)).toEqual([["copy", listed], ["file", listed]]);
+  });
+
+  test("a path that ends a row, the next row ordinary words, still joins them with a space, the row filled to its margin or not", () => {
+    const notes = "/tmp/hermux-build/d55/lab/notes.md";
+    expect(A.PATH_THEN_WORDS_SCREEN).toContain(`filed at ${notes} \r`);
+    expect(keys(A.PATH_THEN_WORDS_SCREEN)).toEqual(Array.from({ length: 4 }, () => [["copy", notes], ["file", notes]]).flat());
+    expect(latestLine(A.PATH_THEN_WORDS_SCREEN)).toBe(`Before you start, please read the notes at ${notes} beforehand, then message me.`);
+  });
+
+  test("a row of emoji on the same screen, longer as a string than the pane is wide, doesn't stop a path joining", () => {
+    const emoji = "⚠️ Note 🖼️ the picture is done 👨‍👩‍👧.";
+    expect(A.EMOJI_ROW_PATH_BROKEN_SCREEN).toContain(emoji);
+    const path = `${bubble}/parallel-subagents-visual.html`;
+    expect(keys(A.EMOJI_ROW_PATH_BROKEN_SCREEN)).toEqual([["copy", path], ["file", path]]);
+    expect(latestLine(A.EMOJI_ROW_PATH_BROKEN_SCREEN)).toBe(path);
+  });
+
+  test("broken right after a \"/\": the next row's plain name goes on the path, so the folder isn't what is copied", () => {
+    const folder = "/home/you/Desktop/Workbench/main/extensions/idea-board/drafts-from-the-long-weekends/bubble";
+    const readme = `${bubble}/visual-drafts-round-12/README`;
+    expect(A.PATH_BROKEN_AFTER_SLASH_SCREEN).toContain("long-weekends/ \r\n bubble ");
+    expect(keys(A.PATH_BROKEN_AFTER_SLASH_SCREEN)).toEqual([["copy", folder], ["copy", readme]]);
+    expect(latestLine(A.PATH_BROKEN_AFTER_SLASH_SCREEN)).toBe(readme);
+  });
+
+  test("a whole path exactly as wide as its row, the next row starting with \"e.g.\", still joins with a space", () => {
+    const notes = "/tmp/hermux-build/d55/lab/drafts/v2/notes/a/bb/ccc/dddd/eeeee/drafts/xxxxxxx/notes.md";
+    expect(A.PATH_THEN_ABBREVIATION_SCREEN).toContain(`${notes} \r\n e.g. with`);
+    expect(keys(A.PATH_THEN_ABBREVIATION_SCREEN)).toEqual([["copy", notes], ["file", notes]]);
+    expect(latestLine(A.PATH_THEN_ABBREVIATION_SCREEN)).toBe(`${notes} e.g. with the other one.`);
+  });
+
+  test("rows not filled to the margin (no padding read) join with a space, as before", () => {
+    const unpadded = A.PATH_BROKEN_MID_NAME_SCREEN.replace(/ +((?:\u001b\[0m)?\r)/g, "$1");
+    expect(unpadded).toContain("parallel-subagents-visu\u001b[0m\r");
+    expect(keys(unpadded)).toEqual([["copy", `${bubble}/parallel-subagents-visu`], ["copy", `${bubble}/parallel-subagents-visu`]]);
   });
 });

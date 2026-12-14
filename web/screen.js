@@ -1,6 +1,7 @@
 import { CONTROL } from "./wrap.js";
 import { askQuestion, isTrustTitle, trustQuestion } from "./agent-question.js";
 import { isBlank, leading, sliceLine, trimEnd, trimStart } from "./line.js";
+import { LAPTOP_PATH } from "./links.js";
 
 /**
  * @typedef {{ index?: number, rgb?: number[] }} Colour
@@ -13,7 +14,7 @@ import { isBlank, leading, sliceLine, trimEnd, trimStart } from "./line.js";
 
 /**
  * @typedef {"gap" | "option" | "rule" | "code" | "band" | "box" | "prose" | "chrome" | "question"} Kind
- * @typedef {Line & { kind: Kind, chrome: boolean }} Row
+ * @typedef {Line & { kind: Kind, chrome: boolean, filled: boolean }} Row
  * @typedef {{ selected: boolean, number: string | null, ticked: boolean | null, start: number, end: number, numbered: boolean }} OptionRow
  */
 /** @typedef {OptionRow & { index: number, continuationRows: number, labelLines: Line[] }} DialogRow */
@@ -193,6 +194,16 @@ function withoutScrollbar(lines) {
   const [width, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [0, 0];
   if (count < 3) return lines;
   return lines.map((line) => (line.text.length === width && (isScrollbarRow(line.text) || line.text.endsWith("█")) ? sliceLine(line, 0, width - 1) : line));
+}
+
+// Atomic pads every row to the pane's width, so it is the commonest length of a
+// row; a row of emoji, longer as a string than on screen, can't change it.
+/** @param {Line[]} lines */
+function paneWidth(lines) {
+  /** @type {Map<number, number>} */
+  const counts = new Map();
+  for (const { text } of lines) if (text) counts.set(text.length, (counts.get(text.length) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || b[0] - a[0])[0]?.[0] ?? 0;
 }
 
 // Atomic draws "↓ Jump to latest message · ctrl+end" over the right end of a
@@ -512,17 +523,48 @@ const STARTS_ITEM = /^(?:[-•*$>]|\d+[.)])\s/;
  */
 const wrapsOnto = (line, next) => line.length >= WRAP_MIN_LENGTH && !ENDS_SENTENCE.test(line) && !STARTS_ITEM.test(next);
 
+// A word too long for a row, such as a long path, Atomic breaks at the row's
+// last column: it starts on a row of its own (a list item's marker may lead it)
+// and goes on at the start of the next. So a row filled to its margin that is
+// one word ending in a laptop path (as links.js finds one) joins the next with
+// no space when that row goes on with the path: "/…", a piece with a "/" inside
+// it or a "." and two letters or digits ("al.html", not "e.g."), or, after a
+// row ending in "/", any name. A row of ordinary words after a path still joins
+// with a space.
+const ENDS_IN_PATH = new RegExp(`${LAPTOP_PATH.source}$`);
+const ONE_WORD = /^(?:(?:[-•*]|\d+[.)]) )?\S+$/;
+const GOES_ON_IN_PATH = /^(?:\/|[^\s<>"'`|/]*(?:\/[^\s<>"'`|]|\.[a-z\d]{2}))/i;
+const GOES_ON_AFTER_SLASH = /^[^\s<>"'`|]/;
+
+/**
+ * @param {string} text the paragraph so far
+ * @param {Row} row
+ * @param {Row} next
+ */
+const pathGoesOn = (text, row, next) =>
+  row.filled && ENDS_IN_PATH.test(text) && ONE_WORD.test(row.text.trim()) && leading(next) >= leading(row) && (text.endsWith("/") ? GOES_ON_AFTER_SLASH : GOES_ON_IN_PATH).test(next.text.trim());
+
 /**
  * @param {Row[]} rows
  * @param {number} start
  * @param {number} end
  * @returns {Prose}
  */
-const joined = (rows, start, end) => ({
-  start,
-  end,
-  runs: rows.slice(start, end).flatMap((part, index) => [...(index ? [{ text: " ", cls: "" }] : []), ...trimStart(part).runs]),
-});
+function joined(rows, start, end) {
+  /** @type {Run[]} */
+  const runs = [];
+  let text = "";
+  for (let i = start; i < end; i++) {
+    const part = trimStart(rows[i]);
+    if (i > start && !pathGoesOn(text, rows[i - 1], rows[i])) {
+      runs.push({ text: " ", cls: "" });
+      text += " ";
+    }
+    runs.push(...part.runs);
+    text += part.text;
+  }
+  return { start, end, runs };
+}
 
 /**
  * @param {Row[]} rows
@@ -684,13 +726,15 @@ function trustFrom(lines, chromeStart) {
 // `atomic0990` whether Atomic 0.9.90 or later drew the screen (its user's
 // messages are then the Message Band and its tool rows the Tool Band), and
 // `list` the rows of a list Atomic draws on a ▔ edge in the prompt box's
-// place (/tasks), up to its key hint.
+// place (/tasks), up to its key hint. A row is `filled` when Atomic drew its
+// text to its right margin: as wide as the pane, with one space after it.
 /**
  * @param {string} text
  * @returns {Screen}
  */
 export function readScreen(text) {
   const drawnLines = withoutScrollbar(parseAnsi(text)).map(withoutJumpHint);
+  const width = paneWidth(drawnLines);
   const trimmed = drawnLines.map(trimEnd);
   const kept = indicesWithoutBlankRuns(trimmed);
   const read = kept.map((index) => trimmed[index]);
@@ -704,7 +748,8 @@ export function readScreen(text) {
   const list = inPromptPlace?.underEdge ? { start: inPromptPlace.start, end: inPromptPlace.end } : null;
   const drawn = lines.map((_, index) => Boolean(list && index >= list.start && index < list.end));
   const kinds = kindsOf(lines, chrome, options, drawn);
+  const filled = kept.map((index) => drawnLines[index].text.length === width && /\S $/.test(drawnLines[index].text));
   /** @type {Row[]} */
-  const rows = lines.map((line, index) => ({ ...line, kind: inQuestion(question, index) ? "question" : kinds[index], chrome: chrome[index] }));
+  const rows = lines.map((line, index) => ({ ...line, kind: inQuestion(question, index) ? "question" : kinds[index], chrome: chrome[index], filled: filled[index] }));
   return { rows, chromeStart, prose: proseOf(rows), options, question, atomic0990, list };
 }

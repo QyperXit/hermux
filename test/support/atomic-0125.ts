@@ -217,3 +217,193 @@ export const INTERCOM_OUTCOME_SCREEN = [
   "  \u001b[0m\u001b[1m●\u001b[0m \u001b[0m\u001b[1mmain\u001b[0m                                                                             \r",
   "  \u001b[0m\u001b[38;5;242m◯\u001b[0m \u001b[0m\u001b[38;5;242mpip \u001b[0m  \u001b[0m\u001b[38;5;242mReply with the word: cedar\u001b[0m                               \u001b[0m\u001b[38;5;242m2s · ↓ 6.4k tokens\u001b[0m",
 ].join("\n");
+
+// D55: screens Atomic 0.12.5 drew on an 87-column pane in a throwaway Herdr tab on 2026-12-12, read and cut the same way.
+
+// A path like the one in TODO-f435f1a7: Atomic breaks the word, too long for a row, at the row's last column,
+// mid-name ("parallel-subagents-visu" / "al.html"), in the Message band and in the reply.
+export const PATH_BROKEN_MID_NAME_SCREEN = [
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m Reply with exactly the following text and nothing else, calling no tool. Keep every   \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m path and backtick exactly as written:                                                 \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m Here is the file:                                                                     \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m /home/you/Desktop/Workbench/main/extensions/idea-board/bubble/parallel-subagents-visu \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m al.html                                                                               \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\r",
+  " Here is the file:                                                                     \r",
+  "                                                                                       \r",
+  " /home/you/Desktop/Workbench/main/extensions/idea-board/bubble/parallel-subagents-visu \r",
+  " al.html                                                                               \r",
+  "                                                                                       \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mUndulated for 2s · ↓ 319 tokens\u001b[0m                                                     \r",
+  "           \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m9.5k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m1.3k\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m219.2k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m37.6k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m98.7%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.011\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.8%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// A path whose break falls on a "/": the next row starts "/parallel-subagents-visual.html".
+export const PATH_BROKEN_AT_SLASH_SCREEN = [
+  " The draft moved here:                                                                 \r",
+  "                                                                                       \r",
+  " /home/you/Desktop/Workbench/main/extensions/idea-board/bubble/visual-drafts-round-two \r",
+  " /parallel-subagents-visual.html                                                       \r",
+  "                                                                                       \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mUndulated for 2s · ↓ 319 tokens\u001b[0m                                                     \r",
+  "           \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m9.5k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m1.3k\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m219.2k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m37.6k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m98.7%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.011\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.8%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// A picture path broken mid-name, with the sentence going on after it.
+export const PICTURE_PATH_BROKEN_SCREEN = [
+  " The picture is                                                                        \r",
+  " /tmp/hermux-build/d55/lab/screens/phone-capture-of-the-live-screen-showing-a-wrapped- \r",
+  " path.png and it opens in the viewer.                                                  \r",
+  "                                                                                       \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mHarvested for 2s · ↓ 247 tokens\u001b[0m                                                     \r",
+  "             \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m1.3k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m391\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m35.8k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m36.2k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m99.0%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.008\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.6%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// A list item whose path is broken: its rows go on at the item's indent.
+export const LIST_PATH_BROKEN_SCREEN = [
+  " \u001b[0m\u001b[38;2;0;255;255m- \u001b[0mOpen                                                                                \r",
+  "   /home/you/Desktop/Workbench/main/extensions/idea-board/bubble/parallel-subagents-vi \r",
+  "   sual.html to check it.                                                              \r",
+  "                                                                                       \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mUndulated for 2s · ↓ 319 tokens\u001b[0m                                                     \r",
+  "           \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m9.5k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m1.3k\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m219.2k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m37.6k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m98.7%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.011\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.8%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// A path in backticks, drawn in the code colour, broken mid-name.
+export const CODE_PATH_BROKEN_SCREEN = [
+  " In code:                                                                              \r",
+  " \u001b[0m\u001b[38;2;0;255;255m/home/you/Desktop/Workbench/main/extensions/idea-board/bubble/parallel-subagents-visu \u001b[0m\r",
+  " \u001b[0m\u001b[38;2;0;255;255mal.html\u001b[0m                                                                               \r",
+  "                                                                                       \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mUndulated for 2s · ↓ 319 tokens\u001b[0m                                                     \r",
+  "           \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m9.5k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m1.3k\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m219.2k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m37.6k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m98.7%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.011\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.8%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// A path long enough to be broken twice.
+export const PATH_BROKEN_TWICE_SCREEN = [
+  " Saved to                                                                              \r",
+  " /tmp/hermux-build/d55/lab/archive/2026/december/twelfth/morning-session/agents/subage \r",
+  " nts/parallel/visual-drafts/round-three/final-pick/owner-approved/phone-and-laptop/bub \r",
+  " ble-layout-notes-with-every-wrapped-path-case.md today.                               \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mUndulated for 2s · ↓ 319 tokens\u001b[0m                                                     \r",
+  "           \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m9.5k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m1.3k\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m219.2k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m37.6k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m98.7%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.011\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.8%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// Paths that end a row, the next row ordinary words: one short of the margin, and one ("I filed at") that fills
+// the row to its margin, in the Message band and in the reply.
+export const PATH_THEN_WORDS_SCREEN = [
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m Before you start, please read the notes I filed at /tmp/hermux-build/d55/lab/notes.md \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m beforehand, then message me.                                                          \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\r",
+  " Before you start, please read the notes I filed at /tmp/hermux-build/d55/lab/notes.md \r",
+  " beforehand, then message me.                                                          \r",
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m Now reply with exactly this one line and nothing else, calling no tool:               \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m Before you start, please read the notes at /tmp/hermux-build/d55/lab/notes.md         \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m beforehand, then message me.                                                          \u001b[0m\r",
+  "\u001b[0m\u001b[48;2;45;45;48m                                                                                       \u001b[0m\r",
+  "\r",
+  " Before you start, please read the notes at /tmp/hermux-build/d55/lab/notes.md         \r",
+  " beforehand, then message me.                                                          \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mBottled for 1s · ↓ 43 tokens\u001b[0m                                                        \r",
+  "            \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m3.6k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m585\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m108.5k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m36.6k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m99.7%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.009\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.7%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// A path broken mid-name under a row of emoji, whose string is longer than the pane is wide.
+export const EMOJI_ROW_PATH_BROKEN_SCREEN = [
+  "\r",
+  " ⚠️ Note 🖼️ the picture is done 👨‍👩‍👧.                                                    \r",
+  "                                                                                       \r",
+  " /home/you/Desktop/Workbench/main/extensions/idea-board/bubble/parallel-subagents-visu \r",
+  " al.html                                                                               \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mSplunged for 1s · ↓ 75 tokens\u001b[0m                                                       \r",
+  "             \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m1.3k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m305\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m57.0k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m15.0k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m99.3%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.004\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.6%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab2\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// Paths whose break falls right after a "/", each going on with a plain name ("bubble", "README"), under the
+// same row of emoji.
+export const PATH_BROKEN_AFTER_SLASH_SCREEN = [
+  "\r",
+  " ⚠️ Note 🖼️ the picture is done 👨‍👩‍👧.                                                    \r",
+  "                                                                                       \r",
+  " The folder is:                                                                        \r",
+  "                                                                                       \r",
+  " /home/you/Desktop/Workbench/main/extensions/idea-board/drafts-from-the-long-weekends/ \r",
+  " bubble                                                                                \r",
+  "                                                                                       \r",
+  " Its notes are:                                                                        \r",
+  "                                                                                       \r",
+  " /home/you/Desktop/Workbench/main/extensions/idea-board/bubble/visual-drafts-round-12/ \r",
+  " README                                                                                \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mForgave for 1s · ↓ 132 tokens\u001b[0m                                                       \r",
+  "              \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m548\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m186\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m21.1k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m14.8k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m58.8%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.003\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.6%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/hermux-build/d55/lab/lab2\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");
+
+// A path exactly as wide as the row (not broken), the next row ordinary words starting "e.g." (from the D55 review's capture).
+export const PATH_THEN_ABBREVIATION_SCREEN = [
+  "\r",
+  " ⚠️ Note 🖼️ the picture is done 👨‍👩‍👧.                                                    \r",
+  "                                                                                       \r",
+  " Compare                                                                               \r",
+  " /tmp/hermux-build/d55/lab/drafts/v2/notes/a/bb/ccc/dddd/eeeee/drafts/xxxxxxx/notes.md \r",
+  " e.g. with the other one.                                                              \r",
+  "\r",
+  " \u001b[0m\u001b[38;5;240m∀\u001b[0m \u001b[0m\u001b[38;5;240mCracked for 2s · ↓ 268 tokens\u001b[0m                                                       \r",
+  "             \u001b[0m\u001b[38;5;240m↑\u001b[0m\u001b[38;5;242m2.2k\u001b[0m\u001b[38;5;240m • ↓\u001b[0m\u001b[38;5;242m600\u001b[0m\u001b[38;5;240m • R\u001b[0m\u001b[38;5;242m57.1k\u001b[0m\u001b[38;5;240m • W\u001b[0m\u001b[38;5;242m15.5k\u001b[0m\u001b[38;5;240m • CH\u001b[0m\u001b[38;5;242m98.4%\u001b[0m\u001b[38;5;240m • \u001b[0m\u001b[38;5;242m$0.004\u001b[0m \u001b[0m\u001b[38;5;240m(sub) • \u001b[0m\u001b[38;5;242m3.7%/1.0M (auto)\u001b[0m\r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "❯ \u001b[0m\u001b[7m \u001b[0m                                                                                    \r",
+  "\u001b[0m\u001b[38;2;0;255;255m───────────────────────────────────────────────────────────────────────────────────────\u001b[0m\r",
+  "\u001b[0m\u001b[38;5;240manthropic/claude-haiku-5-5  medium\u001b[0m \u001b[0m\u001b[38;5;240m•\u001b[0m \u001b[0m\u001b[38;5;242m/tmp/review-d55/live/lab/review\u001b[0m\u001b[38;5;240m · \u001b[0m\u001b[38;5;242m? keys\u001b[0m",
+].join("\n");

@@ -4,7 +4,8 @@ import { escapeHtml, icon } from "./html.js";
 
 /** @typedef {"key" | "press"} CopyMode */
 
-const TARGET = /\bhttps?:\/\/[^\s<>"'`]+|(?<![\w.~/-])(?:~|\/tmp|\/home)\/[^\s<>"'`|]*/g;
+export const LAPTOP_PATH = /(?<![\w.~/-])(?:~|\/tmp|\/home)\/[^\s<>"'`|]*/;
+const TARGET = new RegExp(`${/\bhttps?:\/\/[^\s<>"'`]+/.source}|${LAPTOP_PATH.source}`, "g");
 const TRAILING = /[.,;:!?]/;
 /** @type {Record<string, string>} */
 const OPENER = { ")": "(", "]": "[", "}": "{" };
