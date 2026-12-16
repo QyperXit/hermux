@@ -60,6 +60,8 @@ const PARENT_SQL = "SELECT json_extract(header_json, '$.parentSessionId') AS par
 const CHILDREN_SQL = "SELECT entry_json AS json FROM session_entries WHERE session_id = ?1 AND entry_json LIKE ?2 ORDER BY seq DESC LIMIT ?3";
 const CHILD_RECORD = '{"type":"custom","customType":"subagent-child"%';
 const MAX_CHILD_RECORDS = 5000;
+// How many helpers' own sessions are looked through for one still at work below a paused helper.
+const MAX_HELPER_SESSIONS = 64;
 
 export type SessionStore = ReturnType<typeof openSessionStore>;
 
@@ -147,14 +149,18 @@ export function openSessionStore(path: string) {
 const ownRecords = (records: unknown[], session: string) =>
   records.filter((record): record is Record<string, unknown> => isRecord(record) && isRecord(record.owner) && record.owner.sessionId === session);
 
+// Each helper's latest record, of records newest first.
+function latestRecords(records: Record<string, unknown>[]): Record<string, unknown>[] {
+  const latest = new Map<string, Record<string, unknown>>();
+  for (const record of records) if (typeof record.childId === "string" && !latest.has(record.childId)) latest.set(record.childId, record);
+  return [...latest.values()];
+}
+
 // The helpers whose latest record says you paused them and nothing since:
 // still running, `pausedByUser`, not resumed (that sets it false), finished
 // or stopped (state "terminal").
-function pausedHelperNames(records: Record<string, unknown>[]): string[] {
-  const latest = new Map<string, Record<string, unknown>>();
-  for (const record of records) if (typeof record.childId === "string" && !latest.has(record.childId)) latest.set(record.childId, record);
-  return [...latest.values()].flatMap((record) => (record.state === "running" && record.pausedByUser === true && typeof record.agent === "string" ? [record.agent] : []));
-}
+const pausedHelperRecords = (records: Record<string, unknown>[]) =>
+  latestRecords(records).filter((record) => record.state === "running" && record.pausedByUser === true && typeof record.agent === "string");
 
 function showsMain(text: string): boolean {
   const screen = readScreen(text);
@@ -411,11 +417,23 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     });
   }
 
+  // Whether a helper launched from `session`, or from a helper's session below
+  // it, is still at work: its latest record running and not paused by you.
+  // Atomic 0.12.10 lets a helper launch helpers of its own, each recorded in
+  // its launcher's session, and pausing the launcher leaves them running.
+  function helperAtWork(s: SessionStore, session: string, seen: Set<string>): boolean {
+    if (seen.has(session) || seen.size >= MAX_HELPER_SESSIONS) return false;
+    seen.add(session);
+    return latestRecords(ownOf(s, session)).some(
+      (record) => (record.state === "running" && record.pausedByUser !== true) || (typeof record.childSessionId === "string" && helperAtWork(s, record.childSessionId, seen)),
+    );
+  }
+
   return {
     // The helpers Atomic's saved session records as paused by you, for the
     // pane whose screen `text` is, when one session matches (see
     // pausedMatch); null when none or several do, the store can't be read,
-    // or none is paused.
+    // none is paused, or a helper launched below a paused one still works.
     pausedHelpers(agent: Agent, text: string): string[] | null {
       const s = getStore();
       const cwd = folderOf(agent);
@@ -423,8 +441,10 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
       try {
         const session = pausedMatch(s, agent.pane_id, cwd, matchKey(plainText(text)));
         if (!session) return null;
-        const names = pausedHelperNames(ownOf(s, session));
-        return names.length ? names : null;
+        const paused = pausedHelperRecords(ownOf(s, session));
+        const seen = new Set<string>();
+        if (paused.some((record) => typeof record.childSessionId === "string" && helperAtWork(s, record.childSessionId, seen))) return null;
+        return paused.length ? paused.map((record) => String(record.agent)) : null;
       } catch (error) {
         console.error(error);
         return null;
