@@ -1,0 +1,22 @@
+# Changelog
+
+What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
+
+## [1.0.0] - 2026-12-16
+
+The first numbered version. hermux worked before this, without version numbers; if you installed an earlier copy, updating brings you to this one. It's what hermux does today:
+
+### Added
+
+- A phone web app for watching and steering coding agents that run in Herdr panes. You reach it privately over Tailscale, and it installs to your home screen.
+- An Inbox of agents waiting on a question or an approval, and of agents that finished since you last opened them. Below it, Activity: working agents first, then the others.
+- A Reader that shows an agent's screen as readable text, with its earlier messages as you scroll up.
+- Answering questions by tapping an answer, including pick-several questions, sets of questions, and questions from an agent's subagents.
+- A message box for your own instructions, keys such as Esc, Tab, arrows, Enter and a held Ctrl+C, keys of your own, and one-tap saved commands.
+- Sending pictures from the phone's camera or gallery, up to 10 in one message. They're saved on the computer and their paths go into your message.
+- Opening pictures and getting files from the computer when their paths appear in an agent's output, limited to your home folder and `/tmp`.
+- Optional push notifications when an agent needs you or finishes.
+- A switcher for every terminal in a Herdr workspace.
+- Live updates from Herdr, falling back to polling when the stream drops, and an app that opens at once from the phone's cache.
+- Light and dark themes.
+- A server that listens only on `127.0.0.1`, is reached only through `tailscale serve`, and lets in only the Tailscale login you set in `.env.local`.

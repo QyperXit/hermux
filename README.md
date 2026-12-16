@@ -57,6 +57,18 @@ Open `https://<your-machine>.<your-tailnet>.ts.net` on your phone and add it to 
 
 To try the app without real agents, open it with `?demo`.
 
+## Updating
+
+```bash
+cd hermux
+git pull
+bun install
+```
+
+Then restart the server: press Ctrl+C in its Herdr pane and run `scripts/start.sh` again. Your `.env.local` stays as it is.
+
+To hear about new versions, watch the repository's releases on GitHub (Watch, then Custom, then Releases). [CHANGELOG.md](CHANGELOG.md) says what each version changed.
+
 ## Security model
 
 - **Tailnet only.** The server binds to `127.0.0.1`, and `tailscale serve` is the only way in, so only devices on your tailnet reach it. Don't use `tailscale funnel` with it. Funnel would put it on the public internet.
