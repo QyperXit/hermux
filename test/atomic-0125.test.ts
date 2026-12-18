@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
+import { createHerdr } from "../server/herdr";
 import { latestLine, readLook } from "../server/latest-line";
+import { createRoster } from "../server/roster";
 import { readerParts } from "../web/reader.js";
-import { readScreen } from "../web/screen.js";
+import { plainText, readScreen } from "../web/screen.js";
 import { agentPanel, waitingSubagent } from "../web/subagents.js";
+import { makeFakeHerdr } from "./fake-herdr";
 import * as A from "./support/atomic-0125";
 
 describe("Atomic 0.12.4: a woken helper's notices are never the Latest line", () => {
@@ -137,5 +140,37 @@ describe("Atomic 0.12.5: a path broken across rows keeps its keys (D55)", () => 
     const unpadded = A.PATH_BROKEN_MID_NAME_SCREEN.replace(/ +((?:\u001b\[0m)?\r)/g, "$1");
     expect(unpadded).toContain("parallel-subagents-visu\u001b[0m\r");
     expect(keys(unpadded)).toEqual([["copy", `${bubble}/parallel-subagents-visu`], ["copy", `${bubble}/parallel-subagents-visu`]]);
+  });
+});
+
+describe("Atomic 0.12.5: the home list's Latest line keeps a wrapped path whole (D58)", () => {
+  const PANE = "w8:p1";
+  const bubble = "/home/you/Desktop/Workbench/main/extensions/idea-board/bubble";
+  // herdr's plain read of the same screen: no styling, and no padding after a row.
+  const plainRead = (screen: string) =>
+    plainText(screen)
+      .split("\n")
+      .map((row) => row.trimEnd())
+      .join("\n");
+  // The Latest line in the agent list and in the terminal a notification is written from.
+  const latestLines = async (screen: string) => {
+    const agent = { pane_id: PANE, workspace_id: "w8", tab_id: "w8:t1", agent: "atomic", agent_status: "done", state_change_seq: 5 };
+    const roster = createRoster(createHerdr(makeFakeHerdr({ agents: [agent], outputs: { [PANE]: plainRead(screen) }, ansiOutputs: { [PANE]: screen } }).bin), () => 1_000);
+    return [(await roster.agents([]))[0].latest_line, (await roster.terminal(PANE))?.latest_line];
+  };
+
+  test("a path broken mid-name, at a \"/\" or twice joins with no space", async () => {
+    expect(plainRead(A.PATH_BROKEN_MID_NAME_SCREEN)).toContain("parallel-subagents-visu\n al.html\n");
+    expect(await latestLines(A.PATH_BROKEN_MID_NAME_SCREEN)).toEqual(Array(2).fill(`${bubble}/parallel-subagents-visual.html`));
+    expect(await latestLines(A.PATH_BROKEN_AFTER_SLASH_SCREEN)).toEqual(Array(2).fill(`${bubble}/visual-drafts-round-12/README`));
+    const long = "/tmp/hermux-build/d55/lab/archive/2026/december/twelfth/morning-session/agents/subagents/parallel/visual-drafts/round-three/final-pick/owner-approved/phone-and-laptop/bubble-layout-notes-with-every-wrapped-path-case.md";
+    expect(await latestLines(A.PATH_BROKEN_TWICE_SCREEN)).toEqual(Array(2).fill(`${long} today.`));
+  });
+
+  test("a row of ordinary words after a path still joins with a space", async () => {
+    const notes = "/tmp/hermux-build/d55/lab/notes.md";
+    expect(await latestLines(A.PATH_THEN_WORDS_SCREEN)).toEqual(Array(2).fill(`Before you start, please read the notes at ${notes} beforehand, then message me.`));
+    const drafts = "/tmp/hermux-build/d55/lab/drafts/v2/notes/a/bb/ccc/dddd/eeeee/drafts/xxxxxxx/notes.md";
+    expect(await latestLines(A.PATH_THEN_ABBREVIATION_SCREEN)).toEqual(Array(2).fill(`${drafts} e.g. with the other one.`));
   });
 });

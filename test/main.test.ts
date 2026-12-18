@@ -121,7 +121,7 @@ test("with HERDR_ENV=1 it listens on 127.0.0.1 only and enforces the login check
     expect((await allowed.json()).agents.map((agent: { pane_id: string }) => agent.pane_id)).toEqual(["w1:p1"]);
     // The blocked agent's latest line comes from one read of its recent output;
     // its tab from the tab list.
-    expect(sorted(fake.calls())).toEqual(sorted([["agent", "list"], ["tab", "list"], ["agent", "read", "w1:p1", "--source", "recent-unwrapped", "--lines", "200"]]));
+    expect(sorted(fake.calls())).toEqual(sorted([["agent", "list"], ["tab", "list"], ["agent", "read", "w1:p1", "--source", "recent-unwrapped", "--lines", "200", "--format", "ansi"]]));
   } finally {
     proc.kill();
     await proc.exited;

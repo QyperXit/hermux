@@ -81,7 +81,7 @@ function withLine(terminal: Terminal, read: PaneLine | undefined): Terminal {
 // a screen that may hide them (see mayHidePaused); none when unsure.
 type RosterOptions = { pausedInStore?: (agent: Agent, text: string) => string[] | null };
 
-export function createRoster(herdr: Pick<Herdr, "list" | "panes" | "workspaces" | "tabs" | "read">, now: () => number, { pausedInStore }: RosterOptions = {}) {
+export function createRoster(herdr: Pick<Herdr, "list" | "panes" | "workspaces" | "tabs" | "read" | "readStyled">, now: () => number, { pausedInStore }: RosterOptions = {}) {
   const looks = new Map<string, Look>();
   const agentReads = new Map<string, AgentRead>();
   const shellReads = new Map<string, Read>();
@@ -114,7 +114,7 @@ export function createRoster(herdr: Pick<Herdr, "list" | "panes" | "workspaces" 
     if (cached && canReuse(cached, agent)) return { latest_line: cached.line, waiting: cached.waiting, paused: cached.paused };
     const at = now();
     try {
-      const text = await herdr.read(agent.pane_id, kindOf(agent.agent));
+      const text = await herdr.readStyled(agent.pane_id, kindOf(agent.agent));
       const read = readLook(text);
       const line = read.line;
       const subagents = showsSubagents(agent);

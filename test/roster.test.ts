@@ -29,7 +29,7 @@ const agent = (id: string, agent_status: string, state_change_seq?: number, extr
 const wordsOf = (panes: { pane_id: string }[], tag = "") => Object.fromEntries(panes.map(({ pane_id }) => [pane_id, `words of ${pane_id}${tag}${FOOTER}`]));
 const linesOf = (rows: { pane_id: string; latest_line?: string | null }[]) => Object.fromEntries(rows.map((row) => [row.pane_id, row.latest_line]));
 const sinceOf = (rows: { pane_id: string; since?: unknown }[]) => Object.fromEntries(rows.map((row) => [row.pane_id, row.since]));
-const agentRead = (paneId: string) => ["agent", "read", paneId, "--source", "recent-unwrapped", "--lines", "200"];
+const agentRead = (paneId: string) => ["agent", "read", paneId, "--source", "recent-unwrapped", "--lines", "200", "--format", "ansi"];
 // An agent's tab when `tab list` doesn't name it: its ID only.
 const unnamedTab = (row: Record<string, unknown>) => ({ id: typeof row.tab_id === "string" ? row.tab_id : null, label: null, number: null });
 const idleRun = (prefix: string, count: number, firstSeq = 100) => Array.from({ length: count }, (_, index) => agent(`${prefix}${index}`, "idle", firstSeq + index));
@@ -166,12 +166,13 @@ describe.concurrent("the agents list", () => {
     const logged = spyOn(console, "error").mockImplementation(() => {});
     try {
       const working = (pane_id: string) => ({ pane_id, agent_status: "working" });
-      const herdr: Pick<Herdr, "list" | "panes" | "workspaces" | "tabs" | "read"> = {
+      const herdr: Pick<Herdr, "list" | "panes" | "workspaces" | "tabs" | "read" | "readStyled"> = {
         list: async () => [working("w8:p1"), working("w8:p2"), working("w8:p3")],
         panes: async () => [],
         workspaces: async () => [],
         tabs: async () => [],
-        read: async (paneId) => {
+        read: async () => "",
+        readStyled: async (paneId) => {
           if (paneId === "w8:p2") throw new TypeError("something the server didn't expect");
           return "The tests pass.\n";
         },

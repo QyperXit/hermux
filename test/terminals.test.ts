@@ -5,7 +5,7 @@ import type { FakeConfig } from "./fake-herdr";
 import { FORMAT_REFUSALS, FORMAT_UNSUPPORTED, OTHER_READ_FAILURES, herdrError, sorted } from "./support/http";
 import { AGENTS, ATOMIC, CONFIG, BLOCKED_ATOMIC, OUTPUTS, PI, SERVER_SHELL, SHELL_PANE, keys, pane, path, prompt, setup, without } from "./support/terminals";
 
-const agentRead = (paneId: string) => ["agent", "read", paneId, "--source", "recent-unwrapped", "--lines", "200"];
+const agentRead = (paneId: string) => ["agent", "read", paneId, "--source", "recent-unwrapped", "--lines", "200", "--format", "ansi"];
 const paneRead = (paneId: string) => ["pane", "read", paneId, "--source", "recent-unwrapped", "--lines", "200"];
 const LISTS = [["pane", "list"], ["agent", "list"], ["workspace", "list"], ["tab", "list"]];
 

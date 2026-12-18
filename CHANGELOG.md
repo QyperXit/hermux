@@ -2,6 +2,12 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.0.1] - 2026-12-18
+
+### Fixed
+
+- A long file path that an agent's pane wraps onto a second row now shows whole in that agent's latest line on the home screen and in its notifications, instead of with a space where it wrapped.
+
 ## [1.0.0] - 2026-12-16
 
 The first numbered version. hermux worked before this, without version numbers; if you installed an earlier copy, updating brings you to this one. It's what hermux does today:

@@ -5,7 +5,7 @@ import { FOOTER } from "./support/screens";
 import { AGENTS, BLOCKED_ATOMIC_PANE, ATOMIC_PANE, PI_PANE, TABS, setup } from "./support/agents";
 
 describe.concurrent("agent list", () => {
-  const read = (pane: string) => ["agent", "read", pane, "--source", "recent-unwrapped", "--lines", "200"];
+  const read = (pane: string) => ["agent", "read", pane, "--source", "recent-unwrapped", "--lines", "200", "--format", "ansi"];
   const listAgents = async (request: ReturnType<typeof setup>["request"]) => {
     const response = await request("GET", "/api/agents");
     expect(response.status).toBe(200);
