@@ -40,8 +40,10 @@ const isChrome = (line: string) =>
 // since 0.12.4 resumed helpers are named there, "▸ scribe-d72c15cb-1
 // resumed — message from envoy-3156124c-1" or "▸ 2 subagents resumed — …",
 // as in the two notices it folds: "↻ Woke scribe-d72c15cb-1 for a message
-// from …" and "◯ scribe-d72c15cb-1 resumed · message arrived".
-const NOTICE = /^\s*(?:Model: \S+\/\S+(?: {2}\S+)?|⚛ Context cleared\b.*|[▸▾] (?:\d+ (?:finished|resumed|messages?|heartbeats?|agent updates)|\S+(?: \S+)? resumed)\b.*|↻ Woke \S.*|◯ \S+(?: \S+)? resumed · \S.*)$/;
+// from …" and "◯ scribe-d72c15cb-1 resumed · message arrived"; and its
+// placeholder for a chat with nothing to show, such as a queued helper's:
+// "Transcript unavailable" (with " · ‹reason›" when it has one).
+const NOTICE = /^\s*(?:Model: \S+\/\S+(?: {2}\S+)?|⚛ Context cleared\b.*|[▸▾] (?:\d+ (?:finished|resumed|messages?|heartbeats?|agent updates)|\S+(?: \S+)? resumed)\b.*|↻ Woke \S.*|◯ \S+(?: \S+)? resumed · \S.*|Transcript unavailable(?: · \S.*)?)$/;
 // Its start banner, from the top of its logo ("… Atomic v0.9.90"): the logo,
 // lists such as [Skills], warnings, the update notice and its rules.
 const LOGO = /[█░▙▟▛▜]/;

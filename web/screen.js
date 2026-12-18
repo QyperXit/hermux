@@ -314,6 +314,21 @@ function runListHint(texts, usage) {
   return i > usage + 1 && i < texts.length && RUN_LIST_HINT.test(texts[i]) ? i : null;
 }
 
+// Atomic 0.12.11 draws the usage line of the helper on screen, and a helper
+// with no usage yet (a queued one) gets an empty row there. Its focused agent panel
+// then sits straight under that row: main's row first, its key hint, and
+// Atomic's footer, the screen's last row.
+const MAIN_ROW = /^(?:[❯∀] | {2})\S main$/;
+/**
+ * @param {string[]} texts
+ * @param {number} i
+ */
+function isEmptyUsageOverPanel(texts, i) {
+  if (texts[i].trim() || !MAIN_ROW.test(texts[i + 1] ?? "")) return false;
+  const hint = runListHint(texts, i);
+  return hint !== null && FOOTER.test(texts[hint + 1] ?? "") && texts.slice(hint + 2).every((text) => !text.trim());
+}
+
 /**
  * @param {string[]} texts
  * @param {number} usage
@@ -356,6 +371,7 @@ function rowAfterBox(texts, top) {
  */
 function chromeOf(texts) {
   for (let i = texts.length - 2; i >= 0; i--) {
+    if (isEmptyUsageOverPanel(texts, i)) return { start: i, inPromptPlace: null };
     if (!isUsage(texts[i])) continue;
     const turnLine = startsAtTurnLine(texts, i);
     const start = turnLine ? i - 1 : i;
@@ -631,7 +647,7 @@ export function proseEndingAt(rows, last, stops) {
  */
 export function focusedRuns({ rows, chromeStart }) {
   const texts = rows.map((row) => row.text);
-  const usage = texts.findIndex((text, i) => i >= chromeStart && isUsage(text));
+  const usage = texts.findIndex((text, i) => i >= chromeStart && (isUsage(text) || isEmptyUsageOverPanel(texts, i)));
   const hint = usage < 0 ? null : runListHint(texts, usage);
   return hint === null ? null : texts.slice(usage + 1, hint);
 }

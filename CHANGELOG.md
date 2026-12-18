@@ -2,6 +2,12 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.0.2] - 2026-12-18
+
+### Fixed
+
+- With Atomic 0.12.11, "Back to main" from a subagent that is still waiting its turn to start now goes all the way back to the main chat, instead of stopping on Atomic's list of agents. That subagent's latest line on the home screen no longer shows the list's rows or Atomic's "Transcript unavailable" placeholder.
+
 ## [1.0.1] - 2026-12-18
 
 ### Fixed
