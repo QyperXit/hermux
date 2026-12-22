@@ -7,7 +7,7 @@ import { bindFile } from "../web/links.js";
 import { readerHtml } from "../web/reader.js";
 import { cssRules, declarations } from "./support/css";
 import { FakeDocument, FakeEvent, asPageElement, settle, type FakeElement } from "./support/fake-dom";
-import { fakeClock } from "./support/key-bar";
+import { fakeClock } from "./support/fake-clock";
 
 const PDF = "/tmp/hermux/invoice-november.pdf";
 const ZIP = "/tmp/hermux/photos-backup.zip";

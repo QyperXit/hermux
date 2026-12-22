@@ -1,7 +1,7 @@
 import { createHttpClient, createPushClient } from "./api.js";
 import { homeLists, memoryStorage, recordOpened } from "./home.js";
 import { find, fitField, need } from "./dom.js";
-import { answerTap, keysIfStillAsked } from "./agent-question.js";
+import { createAnswering } from "./answering.js";
 import { createAttachment } from "./attach.js";
 import { composerHtml } from "./composer.js";
 import { drawTerminalControls } from "./controls.js";
@@ -17,10 +17,8 @@ import { createPictureViewer } from "./picture-viewer.js";
 import { attachPausedCard } from "./paused-card.js";
 import { attachQuestionCard } from "./question-card.js";
 import { attachSubagentStrip, stripHtml } from "./subagent-strip.js";
-import { showHelpersStep, stepToTask, stepTowards } from "./subagents.js";
 import { drawLive } from "./live-render.js";
 import { readLive, shellParts } from "./reader.js";
-import { readScreen } from "./screen.js";
 import { parseRoute, terminalHref } from "./routes.js";
 import { duration } from "./rows.js";
 import { FRESHNESS_SLOT, allScreenHtml, homeScreenHtml } from "./screens.js";
@@ -39,6 +37,7 @@ import { createSavedTables } from "./saved-tables.js";
 import { isAtBottom } from "./scroll.js";
 import { createSession } from "./session.js";
 import { createSheet } from "./sheet.js";
+import { createPressGuard } from "./stale-press.js";
 import { THEME_KEY, applyTheme, nextTheme, storedTheme, themeLabel } from "./theme.js";
 
 /**
@@ -86,6 +85,13 @@ const savedTables = createSavedTables({
   onFound: () => renderOutput(session.snapshot()),
 });
 
+const answering = createAnswering({
+  session,
+  liveScreen: () => liveScreen,
+  notify,
+  timers: { setTimeout: (run, ms) => window.setTimeout(run, ms) },
+});
+
 const notifications = createNotifications({
   browser: { serviceWorker: navigator.serviceWorker, notification: globalThis.Notification, pushManager: "PushManager" in globalThis, isBrave: () => looksLikeBrave(navigator) },
   api: demo ? null : createPushClient(),
@@ -95,6 +101,8 @@ const notifications = createNotifications({
 const notifyPanel = createNotifyPanel({ page: app, root: find(document, "#notify-root"), keys: document, notifications });
 
 const keyBar = createKeyBar({ storage: localStorage });
+
+const presses = createPressGuard(window);
 
 /** @param {string} text */
 const writeClipboard = async (text) => navigator.clipboard.writeText(text);
@@ -343,101 +351,6 @@ async function sendPrompt(text) {
   return true;
 }
 
-let answerInFlight = false;
-
-/** @param {number} number */
-async function answerWith(number) {
-  const asked = liveScreen?.question ?? null;
-  const tap = answerTap(asked, number);
-  if (!tap.send) {
-    notify(tap.message, { error: tap.error });
-    return;
-  }
-  if (answerInFlight) return;
-  answerInFlight = true;
-  try {
-    const sent = await session.sendChosenKeys((text) => keysIfStillAsked(asked, readScreen(text).question, number));
-    if (sent.status === "ignored") return;
-    if (sent.status === "unchosen") notify(`${tap.label} not sent. The question changed; check it again.`, { error: true });
-    else if (sent.error) notify(`${tap.label} not sent. ${sent.error.message}`, { error: true });
-    else notify(tap.typing ? "Type your answer in the box below." : `Sent ${tap.label}`);
-  } finally {
-    answerInFlight = false;
-  }
-}
-
-const STEP_MS = 150;
-const MAX_STEPS = 16;
-let bringing = false;
-
-/**
- * @param {(screen: import("./screen.js").Screen, progress: import("./subagents.js").Progress) => import("./subagents.js").Step} next
- * @param {string} label
- * @param {string} there what to say once it is on screen
- */
-async function bringToScreen(next, label, there) {
-  if (bringing) return;
-  bringing = true;
-  /** @type {import("./subagents.js").Progress} */
-  let progress = { sent: null };
-  try {
-    for (let read = 0; read < MAX_STEPS; read++) {
-      /** @type {{ step: import("./subagents.js").Step | null }} */
-      const chosen = { step: null };
-      const sent = await session.sendChosenKeys((text) => {
-        const step = next(readScreen(text), progress);
-        chosen.step = step;
-        return "keys" in step ? step.keys : null;
-      });
-      if (sent.status === "ignored") return;
-      if (sent.error) {
-        notify(`${label} stopped. ${sent.error.message}`, { error: true });
-        return;
-      }
-      const taken = chosen.step;
-      if (taken && "done" in taken) {
-        notify(there);
-        return;
-      }
-      if (taken && "refused" in taken) {
-        notify(taken.refused, { error: true });
-        return;
-      }
-      if (taken && "keys" in taken) progress = taken.then;
-      await new Promise((resolve) => setTimeout(resolve, STEP_MS));
-    }
-    notify(`${label} didn't finish. Check the screen and try again.`, { error: true });
-  } finally {
-    bringing = false;
-  }
-}
-
-async function showHelpers() {
-  /** @type {{ step: ReturnType<typeof showHelpersStep> | null }} */
-  const chosen = { step: null };
-  const sent = await session.sendChosenText((text) => {
-    chosen.step = showHelpersStep(readScreen(text));
-    return "text" in chosen.step ? chosen.step.text : null;
-  });
-  if (sent.status === "ignored") return;
-  const taken = chosen.step;
-  if (sent.error) notify(`Show helpers stopped. ${sent.error.message}`, { error: true });
-  else if (taken && "refused" in taken) notify(taken.refused, { error: true });
-  else notify("Atomic's /tasks is on screen. Tap the paused helper to open it.");
-}
-
-/**
- * @param {string} key
- * @param {string} label
- */
-async function sendKey(key, label) {
-  if (liveScreen?.question && /^[1-9]$/.test(key)) return answerWith(Number(key));
-  const sent = await session.sendKey(key);
-  if (sent.status === "ignored") return;
-  if (sent.error) notify(`${label} not sent. ${sent.error.message}`, { error: true });
-  else notify(`Sent ${label}`);
-}
-
 function bindTerminalScreen() {
   const output = need(app, ".output");
   const latest = need(app, ".latest");
@@ -454,12 +367,9 @@ function bindTerminalScreen() {
   bindFile(output, fileSheet.open);
   output.addEventListener("click", (event) => {
     const answer = event.target instanceof Element ? event.target.closest("[data-answer]") : null;
-    if (answer instanceof HTMLElement) answerWith(Number(answer.dataset.answer));
+    if (answer instanceof HTMLElement) answering.answerWith(Number(answer.dataset.answer));
     const task = event.target instanceof Element ? event.target.closest("[data-task]") : null;
-    if (task instanceof HTMLElement) {
-      const target = { name: task.dataset.taskName ?? "", row: Number(task.dataset.task) };
-      bringToScreen((screen, progress) => stepToTask(screen, target, progress), `Opening ${target.name}`, `${target.name} is on screen. Send it a message to carry on.`);
-    }
+    if (task instanceof HTMLElement) answering.openHelper({ name: task.dataset.taskName ?? "", row: Number(task.dataset.task) });
   });
   latest.addEventListener("click", () => {
     output.scrollTo({ top: output.scrollHeight, behavior: "smooth" });
@@ -471,11 +381,11 @@ function bindTerminalScreen() {
     sheet.open(workspace, route.paneId);
   });
 
-  keyBar.attach(app, { sendKey, sendText: sendPrompt, announce: notify });
+  keyBar.attach(app, { sendKey: answering.sendKey, sendText: sendPrompt, announce: notify });
   attachment.attach(app);
-  attachQuestionCard(app, () => bringToScreen((screen, progress) => stepTowards(screen, "waiting", progress), "Open the question", "The question is on screen."));
-  attachPausedCard(app, showHelpers);
-  attachSubagentStrip(app, () => bringToScreen((screen, progress) => stepTowards(screen, "main", progress), "Back to main", "Main is on screen."));
+  attachQuestionCard(app, answering.openQuestion);
+  attachPausedCard(app, answering.showHelpers);
+  attachSubagentStrip(app, answering.backToMain);
 
   const fit = () => fitField(textarea);
   textarea.addEventListener("input", fit);
@@ -543,6 +453,7 @@ session.subscribe((change) => {
 });
 
 function onRouteChange() {
+  presses.screenChanged();
   clearTimeout(deferredRender);
   sheet.close({ restoreFocus: false });
   notifyPanel.close({ restoreFocus: false });

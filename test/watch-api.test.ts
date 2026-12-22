@@ -8,7 +8,7 @@ import { makeFakeHerdr } from "./fake-herdr";
 import { WEB } from "./support/agents";
 import { alive, makeFakeEvents, until, type FakeEvents } from "./support/fake-events";
 import { settle as flush } from "./support/fake-dom";
-import { fakeClock } from "./support/key-bar";
+import { fakeClock } from "./support/fake-clock";
 import { fullFrame } from "./support/frames";
 import { ALLOWED_LOGIN, auditCalls } from "./support/http";
 

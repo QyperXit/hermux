@@ -391,7 +391,13 @@ function split(selector: string, separator: string) {
   return parts;
 }
 
-const selectorList = (selector: string) => split(selector, ",").map((complex) => split(complex, " ").map(compound));
+const parsedSelectors = new Map<string, Compound[][]>();
+
+function selectorList(selector: string) {
+  const parsed = parsedSelectors.get(selector) ?? split(selector, ",").map((complex) => split(complex, " ").map(compound));
+  parsedSelectors.set(selector, parsed);
+  return parsed;
+}
 
 function compound(text: string): Compound {
   const parsed: Compound = { classes: [], attributes: [], not: [] };

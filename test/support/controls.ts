@@ -8,7 +8,7 @@ import { attachQuestionCard } from "../../web/question-card.js";
 import { readScreen } from "../../web/screen.js";
 import { stripHtml } from "../../web/subagent-strip.js";
 import { asPageElement, fakePage } from "./fake-dom";
-import { fakeClock } from "./key-bar";
+import { fakeClock } from "./fake-clock";
 
 type Terminal = Parameters<typeof drawTerminalControls>[1]["terminal"];
 

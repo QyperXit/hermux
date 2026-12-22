@@ -577,6 +577,44 @@ test("keys chosen for an answer wait for the keys on their way, read the screen,
   expect(page.calls.filter((call) => call.startsWith("keys"))).toEqual([]);
 });
 
+test("keys and text chosen for one Terminal don't wait for keys on their way to another", async () => {
+  const page = setup({ route: { name: "agent", paneId: "w9:pE" } });
+  await flush();
+  await page.live();
+  const earlier = page.hold("keys w9:pE atomic down");
+  const down = page.session.sendKey("down");
+  page.session.open({ name: "agent", paneId: "w9:pD" });
+  await flush();
+  page.reset();
+  expect(await page.session.sendChosenKeys(() => ["up", "enter"])).toMatchObject({ status: "sent", terminal: { pane_id: "w9:pD" } });
+  expect(await page.session.sendChosenText(() => "/tasks")).toMatchObject({ status: "sent", terminal: { pane_id: "w9:pD" } });
+  expect(page.calls.filter((call) => /^(keys|prompt)/.test(call))).toEqual(["keys w9:pD pi up enter", "prompt w9:pD pi /tasks"]);
+  earlier.resolve();
+  expect(await down).toMatchObject({ status: "sent", terminal: { pane_id: "w9:pE" } });
+});
+
+test("keys chosen for a Terminal wait for all of its own keys on their way, also after leaving it and coming back", async () => {
+  for (const lastToGo of ["down", "up"]) {
+    const page = setup({ route: { name: "agent", paneId: "w9:pE" } });
+    await flush();
+    await page.live();
+    const last = page.hold(`keys w9:pE atomic ${lastToGo}`);
+    page.session.sendKey("down");
+    page.session.sendKey("up");
+    page.session.open({ name: "agent", paneId: "w9:pD" });
+    page.session.open({ name: "agent", paneId: "w9:pE" });
+    page.reset();
+    const read: string[] = [];
+    const answer = page.session.sendChosenKeys((text) => (read.push(text), ["enter"]));
+    await flush();
+    expect([lastToGo, read]).toEqual([lastToGo, []]);
+    last.resolve();
+    expect(await answer).toMatchObject({ status: "sent", error: null });
+    expect(read).toEqual(["screen of w9:pE"]);
+    expect(page.calls.filter((call) => call.startsWith("keys"))).toEqual(["keys w9:pE atomic enter"]);
+  }
+});
+
 test("a hidden page closes the stream and its timers read nothing", async () => {
   const page = setup({ route: { name: "agent", paneId: "w9:pD" } });
   await flush();

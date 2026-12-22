@@ -14,8 +14,8 @@ const TOOL = sgr("48;2;45;45;48");
 
 describe("colours, styles and escaping", () => {
   test("Atomic's palette maps to roles: cyan is code, orange is an accent (not a link), greys 240-245 are soft", () => {
-    expect(readerHtml(`See ${CYAN}app.js${RESET} and ${ORANGE}PR #37${RESET}.`)).toBe(
-      `<p class="p">See <span class="a-code">app.js</span> and <span class="a-accent">PR #37</span>.</p>`,
+    expect(markup(readerHtml(`See ${CYAN}app.js${RESET} and ${ORANGE}PR #37${RESET}.`))).toBe(
+      markup(`<p class="p">See <span class="a-code">app.js</span> and <span class="a-accent">PR #37</span>.</p>`),
     );
     for (const grey of [240, 242, 245]) {
       expect(markup(readerHtml(`${sgr(`38;5;${grey}`)}Thinking level: medium${RESET}`))).toBe(markup(`<p class="p"><span class="a-soft">Thinking level: medium</span></p>`));
@@ -29,21 +29,21 @@ describe("colours, styles and escaping", () => {
   });
 
   test("bold, italic, underline and inverse are kept, and each has its own reset", () => {
-    expect(readerHtml(`${sgr("1")}b${sgr("3")}bi${sgr("22")}i${sgr("23")} ${sgr("4")}u${sgr("24")} ${sgr("7")}v${sgr("27")} x`)).toBe(
-      `<p class="p"><span class="a-b">b</span><span class="a-b a-i">bi</span><span class="a-i">i</span> <span class="a-u">u</span> <span class="a-inv">v</span> x</p>`,
+    expect(markup(readerHtml(`${sgr("1")}b${sgr("3")}bi${sgr("22")}i${sgr("23")} ${sgr("4")}u${sgr("24")} ${sgr("7")}v${sgr("27")} x`))).toBe(
+      markup(`<p class="p"><span class="a-b">b</span><span class="a-b a-i">bi</span><span class="a-i">i</span> <span class="a-u">u</span> <span class="a-inv">v</span> x</p>`),
     );
-    expect(readerHtml(`${sgr("1;3;38;2;0;255;255")}both${sgr("39")}plain${sgr("")}x`)).toBe(
-      `<p class="p"><span class="a-b a-i a-code">both</span><span class="a-b a-i">plain</span>x</p>`,
+    expect(markup(readerHtml(`${sgr("1;3;38;2;0;255;255")}both${sgr("39")}plain${sgr("")}x`))).toBe(
+      markup(`<p class="p"><span class="a-b a-i a-code">both</span><span class="a-b a-i">plain</span>x</p>`),
     );
     expect(markup(readerHtml(`${sgr("38:2::0:255:255")}colon form${RESET}`))).toBe(markup(`<p class="p"><span class="a-code">colon form</span></p>`));
   });
 
   test("rows shaded 30,46,30 are a message band and 45,45,48 a mono tool band; a shade mid-row is not a band", () => {
     const text = [`${YOU} ${ORANGE}${YOU}npm test${RESET}${YOU}    ${RESET}`, `${TOOL} so ?   ${RESET}`, ` text ${TOOL} ↓ Jump ${RESET}`].join("\n");
-    expect(readerHtml(text)).toBe(
-      `<div class="band band-you"><p class="p"><span class="a-accent">npm test</span></p></div>` +
+    expect(markup(readerHtml(text))).toBe(
+      markup(`<div class="band band-you"><p class="p"><span class="a-accent">npm test</span></p></div>` +
         `<div class="band band-tool"><div class="line" style="padding-left:1ch">so ?</div></div>` +
-        `<p class="p">text  ↓ Jump</p>`,
+        `<p class="p">text  ↓ Jump</p>`),
     );
   });
 
@@ -79,8 +79,8 @@ describe("paragraphs, lists, blocks and the screen's own marks", () => {
 
   test("Atomic's wraps join into one paragraph by the latest-line rule; short lines and sentence ends don't", () => {
     const wrapped = " The backend checks the pass is real by comparing Google's signature against";
-    expect(readerHtml(`${wrapped}\n Google's keys. It's a stamp.\n Short line\n next line.`)).toBe(
-      `<p class="p">${wrapped.trim().replace(/'/g, "&#39;")} Google&#39;s keys. It&#39;s a stamp.</p><p class="p">Short line</p><p class="p">next line.</p>`,
+    expect(markup(readerHtml(`${wrapped}\n Google's keys. It's a stamp.\n Short line\n next line.`))).toBe(
+      markup(`<p class="p">${wrapped.trim().replace(/'/g, "&#39;")} Google&#39;s keys. It&#39;s a stamp.</p><p class="p">Short line</p><p class="p">next line.</p>`),
     );
   });
 
@@ -93,10 +93,10 @@ describe("paragraphs, lists, blocks and the screen's own marks", () => {
         "   - a nested item",
       ].join("\n"),
     );
-    expect(html).toBe(
-      `<p class="p li"><span class="a-code">1. </span><span class="a-b">Why sign-ins were refused</span> in the last 3 hours, as a reason code and a count. My tests will be in there.</p>` +
+    expect(markup(html)).toBe(
+      markup(`<p class="p li"><span class="a-code">1. </span><span class="a-b">Why sign-ins were refused</span> in the last 3 hours, as a reason code and a count. My tests will be in there.</p>` +
         `<p class="p li"><span class="a-code">- </span>Anything else means a different cause.</p>` +
-        `<p class="p li" style="margin-left:2ch">- a nested item</p>`,
+        `<p class="p li" style="margin-left:2ch">- a nested item</p>`),
     );
   });
 
@@ -115,14 +115,14 @@ describe("paragraphs, lists, blocks and the screen's own marks", () => {
         " After.",
       ].join("\n"),
     );
-    expect(html).toBe(
-      `<div class="block"> ┌──────┬─────┐\n │ Model ${long} │\n └──────┴─────┘</div>` +
+    expect(markup(html)).toBe(
+      markup(`<div class="block"> ┌──────┬─────┐\n │ Model ${long} │\n └──────┴─────┘</div>` +
         `<div class="line" style="padding-left:1ch">\`\`\`bash</div>` +
         `<div class="line" style="padding-left:3ch">gcloud run jobs execute ${long}</div>` +
         `<div class="line" style="padding-left:1ch">--project=p --wait</div>` +
         `<div class="line" style="padding-left:1ch">\`\`\`</div>` +
         `<hr class="output-rule">` +
-        `<p class="p">After.</p>`,
+        `<p class="p">After.</p>`),
     );
   });
 
@@ -131,18 +131,18 @@ describe("paragraphs, lists, blocks and the screen's own marks", () => {
     const html = readerHtml(
       [" Done.", `${sgr("38;5;240")}↑72M • ↓2.8M • 43.1%/1.0M (auto)${RESET}`, rule, `❯ ${sgr("7")} ${RESET}`, rule, `${sgr("38;5;240")}(anthropic) model • ~/x${RESET}`].join("\n"),
     );
-    expect(html).toBe(
-      `<p class="p">Done.</p><div class="line is-chrome">↑72M • ↓2.8M • 43.1%/1.0M (auto)</div>` +
+    expect(markup(html)).toBe(
+      markup(`<p class="p">Done.</p><div class="line is-chrome">↑72M • ↓2.8M • 43.1%/1.0M (auto)</div>` +
         `<hr class="output-rule is-chrome"><div class="line is-chrome">❯</div><hr class="output-rule is-chrome">` +
-        `<div class="line is-chrome">(anthropic) model • ~/x</div>`,
+        `<div class="line is-chrome">(anthropic) model • ~/x</div>`),
     );
   });
 
   test("blank runs collapse to one gap and a mono line's indent is capped at 12ch; a box keeps its own", () => {
-    expect(readerHtml(" a.\n\n\n\n b.\n ```\n" + " ".repeat(30) + "deep\n ```\n" + " ".repeat(30) + "│ deep │")).toBe(
-      `<p class="p">a.</p><div class="gap"></div><p class="p">b.</p>` +
+    expect(markup(readerHtml(" a.\n\n\n\n b.\n ```\n" + " ".repeat(30) + "deep\n ```\n" + " ".repeat(30) + "│ deep │"))).toBe(
+      markup(`<p class="p">a.</p><div class="gap"></div><p class="p">b.</p>` +
         `<div class="line" style="padding-left:1ch">\`\`\`</div><div class="line" style="padding-left:12ch">deep</div><div class="line" style="padding-left:1ch">\`\`\`</div>` +
-        `<div class="block">${" ".repeat(30)}│ deep │</div>`,
+        `<div class="block">${" ".repeat(30)}│ deep │</div>`),
     );
   });
 
@@ -418,7 +418,7 @@ describe("Atomic 0.9.90's own rows on the Live screen", () => {
       expect(parts[0]).not.toContain("is-chrome");
       expect(markup(parts[1])).toBe(markup(`<div class="line is-chrome" style="padding-left:1ch">${turn}</div>`));
       expect(parts[2]).toMatch(/^<div class="line is-chrome" style="padding-left:\d+ch">↑.*\(auto\)<\/div>$/);
-      expect(parts.slice(3, 6)).toEqual([`<hr class="output-rule is-chrome">`, `<div class="line is-chrome">❯</div>`, `<hr class="output-rule is-chrome">`]);
+      expect(parts.slice(3, 6).map(markup)).toEqual([`<hr class="output-rule is-chrome">`, `<div class="line is-chrome">❯</div>`, `<hr class="output-rule is-chrome">`].map(markup));
       expect(parts[6]).toMatch(/^<div class="line is-chrome">.*· \? keys<\/div>$/);
     }
     expect(markup(tail(Atomic0990.IDLE_NAMED_SCREEN, 8)[0])).toBe(markup(`<p class="p li">- Connect the rest of the wind page: charts, then filters.</p>`));
@@ -426,11 +426,11 @@ describe("Atomic 0.9.90's own rows on the Live screen", () => {
 
   test("scrolled up, the pill is no paragraph: the agent's last words, a gap, then Atomic's rows dimmed", () => {
     const parts = tail(Atomic0990.JUMP_PILL_SCREEN, 10);
-    expect(parts.slice(0, 3)).toEqual([`<p class="p">started.</p>`, `<div class="gap"></div>`, `<div class="line is-chrome" style="padding-left:1ch">∀ Read for 6s · ↓ 215 tokens</div>`]);
+    expect(parts.slice(0, 3).map(markup)).toEqual([`<p class="p">started.</p>`, `<div class="gap"></div>`, `<div class="line is-chrome" style="padding-left:1ch">∀ Read for 6s · ↓ 215 tokens</div>`].map(markup));
     expect(parts.slice(3).every((part) => part.includes("is-chrome"))).toBe(true);
     expect(readerParts(Atomic0990.JUMP_PILL_SCREEN).some((part) => part.includes("jump to bottom"))).toBe(false);
     const drawnOver = tail(Atomic0990.NEW_MESSAGES_SCREEN, 8);
-    expect(drawnOver.slice(0, 3)).toEqual([`<p class="p">10</p>`, `<div class="gap"></div>`, `<div class="line is-chrome" style="padding-left:1ch">∀ Chattered for 6s · ↓ 61 tokens</div>`]);
+    expect(drawnOver.slice(0, 3).map(markup)).toEqual([`<p class="p">10</p>`, `<div class="gap"></div>`, `<div class="line is-chrome" style="padding-left:1ch">∀ Chattered for 6s · ↓ 61 tokens</div>`].map(markup));
     expect(drawnOver.slice(3).every((part) => part.includes("is-chrome"))).toBe(true);
   });
 
@@ -443,14 +443,14 @@ describe("Atomic 0.9.90's own rows on the Live screen", () => {
     ]) {
       const parts = tail(text, 7);
       expect(parts[0]).not.toContain("is-chrome");
-      expect(parts[1]).toBe(`<div class="line is-chrome" style="padding-left:1ch">${turn}</div>`);
+      expect(markup(parts[1])).toBe(markup(`<div class="line is-chrome" style="padding-left:1ch">${turn}</div>`));
       expect(parts.slice(2).every((part) => part.includes("is-chrome"))).toBe(true);
     }
   });
 
   test("the list of runs under the footer is dimmed chrome lines that wrap", () => {
-    expect(tail(Atomic0990.ONE_QUESTION_SCREEN, 1)[0]).toBe(
-      `<div class="line is-chrome" style="padding-left:2ch">◆ lamp-check  Paint the new fence green, or keep the old brown? The paint s...  needs input · 9s</div>`,
+    expect(markup(tail(Atomic0990.ONE_QUESTION_SCREEN, 1)[0])).toBe(
+      markup(`<div class="line is-chrome" style="padding-left:2ch">◆ lamp-check  Paint the new fence green, or keep the old brown? The paint s...  needs input · 9s</div>`),
     );
   });
 
@@ -470,19 +470,21 @@ describe("Atomic 0.9.90's own rows on the Live screen", () => {
 
   test("with the keys box in the prompt box's place, the turn line over the usage line is dimmed chrome too", () => {
     const parts = readerParts(Atomic0990.KEYS_HELP_SCREEN);
-    expect(parts).toContain(`<div class="line is-chrome" style="padding-left:1ch">∀ Pulsated for 3s · ↓ 181 tokens</div>`);
+    expect(parts.map(markup)).toContain(markup(`<div class="line is-chrome" style="padding-left:1ch">∀ Pulsated for 3s · ↓ 181 tokens</div>`));
   });
 
   test("the /workflows picker keeps its rows as drawn in one block, between the dimmed usage line and its dimmed key hint", () => {
     const parts = tail(Atomic0990.PICKER_SCREEN, 5);
     expect(parts[0]).toStartWith(`<div class="line is-chrome"`);
-    expect(parts[1]).toBe(`<hr class="output-rule is-chrome">`);
+    expect(markup(parts[1])).toBe(markup(`<hr class="output-rule is-chrome">`));
     expect(parts[2]).toStartWith(`<div class="block">`);
     expect(parts[2].split("\n")).toHaveLength(5);
     expect(parts[2]).toContain("❯ slow-walk · 9c2e5a71");
-    expect(parts.slice(3)).toEqual([
-      `<div class="line is-chrome" style="padding-left:2ch">↑↓ select · space preview · enter open · type to search · esc close</div>`,
-      `<div class="line is-chrome">anthropic/claude-opus-5-5  medium • ~/projects/yard</div>`,
-    ]);
+    expect(parts.slice(3).map(markup)).toEqual(
+      [
+        `<div class="line is-chrome" style="padding-left:2ch">↑↓ select · space preview · enter open · type to search · esc close</div>`,
+        `<div class="line is-chrome">anthropic/claude-opus-5-5  medium • ~/projects/yard</div>`,
+      ].map(markup),
+    );
   });
 });

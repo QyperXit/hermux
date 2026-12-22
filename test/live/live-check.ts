@@ -23,35 +23,17 @@ import { join, resolve } from "node:path";
 import { allAgents, homeLists, memoryStorage, recordFirstSight, recordOpened } from "../../web/home.js";
 import { RECENT_IDLE_READS } from "../../web/activity.js";
 import { LATEST_LINE_STATUSES } from "../../server/roster";
-import { createdPanes } from "./created-panes";
+import { agentOf, check, guard, herdr, herdrBin, results, sleep, tabIds } from "./shared";
 
 const ROOT = resolve(import.meta.dir, "../..");
 const PORT = process.env.LIVE_PORT ?? "8790";
 const LOGIN = "you@example.com";
-const herdrBin = process.env.HERDR_BIN_PATH || "herdr";
 const workspace = process.env.HERDR_WORKSPACE_ID;
 
 if (process.env.HERDR_ENV !== "1" || !workspace) {
   console.error("Run this inside a Herdr pane (HERDR_ENV=1).");
   process.exit(1);
 }
-
-const results: { check: string; ok: boolean; detail?: unknown }[] = [];
-const check = (name: string, ok: boolean, detail?: unknown) => {
-  results.push({ check: name, ok, detail });
-  console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail === undefined ? "" : ` ${JSON.stringify(detail)}`}`);
-};
-const sleep = (ms: number) => Bun.sleep(ms);
-
-const guard = createdPanes();
-
-function herdr(args: string[]) {
-  const result = Bun.spawnSync([herdrBin, ...guard.herdrArgs(args)]);
-  return { exit: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
-}
-
-const tabIds = () => (JSON.parse(herdr(["tab", "list"]).stdout).result.tabs as { tab_id: string }[]).map((tab) => tab.tab_id).sort();
-const agentOf = (pane: string) => JSON.parse(herdr(["agent", "get", pane]).stdout || "{}")?.result?.agent;
 
 const dir = mkdtempSync(join(tmpdir(), "agents-live-check-"));
 const createdTabs: string[] = [];

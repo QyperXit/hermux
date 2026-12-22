@@ -364,8 +364,8 @@ export function createSession({ client, openStream, timers, opened }) {
 
   const stream = client.isSample ? null : createLiveStream({ open: openStream, onHealth: onStreamHealth, onEvent: onStreamEvent, onStream: onStreamName });
 
-  /** @type {Set<Promise<Sent>>} */
-  const keySends = new Set();
+  /** @type {Map<Promise<Sent>, string>} */
+  const keySends = new Map();
 
   /**
    * @template T
@@ -374,16 +374,17 @@ export function createSession({ client, openStream, timers, opened }) {
    * @returns {Promise<T>}
    */
   async function chosenFrom(terminal, choose) {
-    await Promise.allSettled([...keySends]);
+    await Promise.allSettled([...keySends].flatMap(([sent, paneId]) => (paneId === terminal.pane_id ? sent : [])));
     return choose(await client.readOutput(terminal.pane_id));
   }
 
   /**
+   * @param {Terminal} terminal
    * @param {Promise<Sent>} sent
    * @returns {Promise<Sent>}
    */
-  async function onItsWay(sent) {
-    keySends.add(sent);
+  async function onItsWay(terminal, sent) {
+    keySends.set(sent, terminal.pane_id);
     try {
       return await sent;
     } finally {
@@ -419,6 +420,7 @@ export function createSession({ client, openStream, timers, opened }) {
   async function sendChosen(terminal, choose, send) {
     let chosen = false;
     const result = await onItsWay(
+      terminal,
       sendTo(terminal, async () => {
         const picked = await chosenFrom(terminal, choose);
         if (!picked) return;
@@ -519,12 +521,12 @@ export function createSession({ client, openStream, timers, opened }) {
     async sendKey(key) {
       const terminal = openTerminal();
       if (!terminal) return { status: "ignored" };
-      return onItsWay(sendTo(terminal, () => client.sendKeys(terminal.pane_id, [key], terminal.kind)));
+      return onItsWay(terminal, sendTo(terminal, () => client.sendKeys(terminal.pane_id, [key], terminal.kind)));
     },
 
     /**
-     * Sends the keys `choose` picks from the screen read once the keys
-     * already on their way have gone; nothing when it picks none.
+     * Sends the keys `choose` picks from the screen read once this Terminal's
+     * keys already on their way have gone; nothing when it picks none.
      * @param {(text: string) => string[] | null} choose
      * @returns {Promise<SentChosen>}
      */
@@ -542,8 +544,8 @@ export function createSession({ client, openStream, timers, opened }) {
     },
 
     /**
-     * Sends the text `choose` picks from the screen read once the keys
-     * already on their way have gone, as a message; nothing when it picks none.
+     * Sends the text `choose` picks from the screen read once this Terminal's
+     * keys already on their way have gone, as a message; nothing when it picks none.
      * @param {(text: string) => string | null} choose
      * @returns {Promise<SentChosen>}
      */

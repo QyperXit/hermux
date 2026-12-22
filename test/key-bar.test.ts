@@ -95,6 +95,201 @@ describe("hold keys", () => {
   });
 });
 
+const HOLD_KEYS = [
+  { key: "ctrl+c", label: "Ctrl C" },
+  { key: "ctrl+d", label: "Ctrl D" },
+  { key: "ctrl+z", label: "Ctrl Z" },
+  { key: "ctrl+\\", label: "Ctrl \\" },
+];
+const holdName = (label: string) => `Hold to send ${label}`;
+
+// The app: one key bar, whose keys and notices go to whichever Terminal is open by then.
+function openApp() {
+  const screen = keyBarScreen({ storage: storageWith({ bar: [{ key: "esc", label: "Esc" }, ...HOLD_KEYS] }) });
+  let shown = "";
+  const sent: string[] = [];
+  const notices: string[] = [];
+  const open = (terminal: string) => {
+    shown = terminal;
+    screen.root.innerHTML = `<div class="output" tabindex="0"></div><div class="controls">${composerHtml()}<p class="notice"></p></div>`;
+    screen.keyBar.attach(asPageElement(screen.root), {
+      sendKey: (key) => void sent.push(`${key} to ${shown}`),
+      sendText: (text) => void sent.push(`${text} to ${shown}`),
+      announce: (message) => void notices.push(`${message} on ${shown}`),
+    });
+  };
+  const openList = () => {
+    shown = "the list";
+    screen.root.innerHTML = '<a href="#/agent/first">first</a>';
+  };
+  open("first");
+  return { ...screen, sent, notices, open, openList };
+}
+
+type App = ReturnType<typeof openApp>;
+
+const WAYS_OUT: { way: string; leave: (app: App) => void }[] = [
+  { way: "opening another Terminal", leave: (app) => app.open("second") },
+  { way: "leaving to the list", leave: (app) => app.openList() },
+  {
+    way: "going away and back to the same Terminal",
+    leave: (app) => {
+      app.openList();
+      app.open("first");
+    },
+  },
+  {
+    way: "switching to another Terminal and back",
+    leave: (app) => {
+      app.open("second");
+      app.open("first");
+    },
+  },
+];
+
+describe("a held key when the screen changes", () => {
+  for (const { key, label } of HOLD_KEYS) {
+    for (const { way, leave } of WAYS_OUT) {
+      test(`${way} while ${label} is held sends nothing and says nothing, however long it runs`, () => {
+        const app = openApp();
+        app.press(app.button(holdName(label)));
+        app.clock.advance(300);
+        leave(app);
+        app.clock.advance(399);
+        expect([app.sent, app.notices]).toEqual([[], []]);
+        app.clock.advance(1);
+        expect([app.sent, app.notices]).toEqual([[], []]);
+        app.clock.advance(60_000);
+        expect([app.sent, app.notices]).toEqual([[], []]);
+      });
+    }
+
+    test(`leaving to the list while ${label} is held sends nothing to a Terminal opened before or after the hold would have ended`, () => {
+      for (const onTheList of [100, 399, 400, 5000]) {
+        const app = openApp();
+        app.press(app.button(holdName(label)));
+        app.clock.advance(300);
+        app.openList();
+        app.clock.advance(onTheList);
+        app.open("second");
+        app.clock.advance(60_000);
+        expect([app.sent, app.notices]).toEqual([[], []]);
+      }
+    });
+
+    test(`a fresh hold of ${label} on the next screen sends once after its own 700 ms, whatever the old hold does`, () => {
+      const app = openApp();
+      const old = app.button(holdName(label));
+      app.press(old);
+      app.clock.advance(300);
+      app.open("second");
+      const fresh = app.button(holdName(label));
+      app.press(fresh);
+      app.clock.advance(200);
+      app.release(old);
+      app.clock.advance(499);
+      expect([app.sent, app.notices, fresh.classList.contains("is-holding")]).toEqual([[], [], true]);
+      app.clock.advance(1);
+      expect([app.sent, app.notices, fresh.classList.contains("is-holding")]).toEqual([[`${key} to second`], [], false]);
+      app.release(fresh);
+      app.clock.advance(60_000);
+      expect([app.sent, app.notices]).toEqual([[`${key} to second`], []]);
+    });
+
+    test(`a first keyboard press on ${label} doesn't count on the next screen`, () => {
+      for (const { leave } of WAYS_OUT.filter(({ way }) => way !== "leaving to the list")) {
+        const app = openApp();
+        app.keyboard(app.button(holdName(label)));
+        expect(app.notices).toEqual([`Press ${label} again to send it. on first`]);
+        leave(app);
+        app.keyboard(app.button(holdName(label)));
+        expect(app.sent).toEqual([]);
+        expect(app.notices).toHaveLength(2);
+        app.keyboard(app.button(holdName(label)));
+        expect(app.sent).toHaveLength(1);
+      }
+    });
+  }
+
+  for (const { way, leave } of WAYS_OUT) {
+    test(`lifting the finger from the old key after ${way} says nothing and sends nothing`, () => {
+      for (const lift of ["pointerup", "pointercancel"]) {
+        const app = openApp();
+        const old = app.button("Hold to send Ctrl C");
+        app.press(old);
+        app.clock.advance(300);
+        leave(app);
+        old.dispatch(lift);
+        app.clock.advance(60_000);
+        expect([app.sent, app.notices]).toEqual([[], []]);
+      }
+    });
+  }
+
+  test("an early release on the next screen still says to hold it, once, on that screen", () => {
+    const app = openApp();
+    app.press(app.button("Hold to send Ctrl C"));
+    app.clock.advance(300);
+    app.open("second");
+    app.hold(app.button("Hold to send Ctrl C"), 699);
+    app.clock.advance(60_000);
+    expect([app.sent, app.notices]).toEqual([[], ["Hold Ctrl C until it fills to send it. on second"]]);
+  });
+});
+
+describe("a held key on a screen that stays open", () => {
+  for (const { key, label } of HOLD_KEYS) {
+    test(`${label} sends at 700 ms and not before, once, without a notice`, () => {
+      const app = openApp();
+      const held = app.button(holdName(label));
+      app.press(held);
+      app.clock.advance(699);
+      expect(app.sent).toEqual([]);
+      app.clock.advance(1);
+      app.release(held);
+      app.clock.advance(60_000);
+      expect([app.sent, app.notices]).toEqual([[`${key} to first`], []]);
+    });
+
+    test(`${label} released early sends nothing and says to hold it; a pointercancel sends and says nothing`, () => {
+      const app = openApp();
+      const held = app.button(holdName(label));
+      app.hold(held, 699);
+      app.clock.advance(60_000);
+      expect([app.sent, app.notices]).toEqual([[], [`Hold ${label} until it fills to send it. on first`]]);
+      app.press(held);
+      app.clock.advance(699);
+      held.dispatch("pointercancel");
+      expect(held.classList.contains("is-holding")).toBe(false);
+      app.clock.advance(60_000);
+      expect([app.sent, app.notices]).toEqual([[], [`Hold ${label} until it fills to send it. on first`]]);
+    });
+
+    test(`${label} from the keyboard sends on the second press within 2.5 s`, () => {
+      const app = openApp();
+      const held = app.button(holdName(label));
+      app.keyboard(held);
+      app.clock.advance(2499);
+      expect([app.sent, app.notices]).toEqual([[], [`Press ${label} again to send it. on first`]]);
+      app.keyboard(held);
+      expect([app.sent, app.notices]).toEqual([[`${key} to first`], [`Press ${label} again to send it. on first`]]);
+    });
+
+    test(`${label} still sends once when the bar is redrawn on the same screen during the hold`, () => {
+      const app = openApp();
+      app.press(app.button(holdName(label)));
+      app.clock.advance(300);
+      app.click(app.button("Add a key"));
+      app.clock.advance(399);
+      expect(app.sent).toEqual([]);
+      app.clock.advance(1);
+      expect([app.sent, app.notices]).toEqual([[`${key} to first`], []]);
+      app.clock.advance(60_000);
+      expect(app.sent).toHaveLength(1);
+    });
+  }
+});
+
 describe("tap keys", () => {
   test("the bar shows the answer keys, the default keys in order, then the + key", () => {
     const screen = keyBarScreen();
@@ -496,4 +691,50 @@ test("making the key bar writes nothing to the phone and touches no page; attach
   screen.click(screen.button(SLASH));
   screen.click(screen.button("continue"));
   expect(storage.length).toBe(0);
+});
+
+describe("a long press on a tap key when the screen changes", () => {
+  const menuShown = (app: App) => app.root.querySelector(".key-menu")?.shown ?? false;
+
+  for (const { way, leave } of WAYS_OUT) {
+    test(`${way} during the press opens no key menu, moves no focus and says nothing, however long it runs`, () => {
+      const app = openApp();
+      app.press(app.button("Send Esc"));
+      app.clock.advance(300);
+      leave(app);
+      const focused = app.focused();
+      for (const ms of [199, 1, 60_000]) {
+        app.clock.advance(ms);
+        expect([menuShown(app), app.sent, app.notices]).toEqual([false, [], []]);
+        expect(app.focused()).toBe(focused);
+      }
+    });
+  }
+
+  test("a fresh long press on the next screen opens the menu there after its own 500 ms", () => {
+    const app = openApp();
+    app.press(app.button("Send Esc"));
+    app.clock.advance(300);
+    app.open("second");
+    app.press(app.button("Send Esc"));
+    app.clock.advance(499);
+    expect(menuShown(app)).toBe(false);
+    app.clock.advance(1);
+    expect(app.group("Edit the Esc key").shown).toBe(true);
+    app.release(app.button("Send Esc"));
+    expect(app.sent).toEqual([]);
+  });
+
+  test("a long press still opens the menu at 500 ms when the bar is redrawn on the same screen during it", () => {
+    const app = openApp();
+    app.press(app.button("Send Esc"));
+    app.clock.advance(300);
+    app.click(app.button("Add a key"));
+    app.click(app.root.querySelector("[data-picker-done]")!);
+    app.clock.advance(199);
+    expect(menuShown(app)).toBe(false);
+    app.clock.advance(1);
+    expect(app.group("Edit the Esc key").shown).toBe(true);
+    expect(app.focused()).toBe(app.button("Move Esc right"));
+  });
 });

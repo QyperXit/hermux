@@ -235,9 +235,9 @@ export function createKeyBar({ storage, timers = PAGE_TIMERS }) {
       if (index >= 0 && state.keyEdit.picker) {
         button.addEventListener("click", () => openKeyMenu(index));
       } else if (isHoldKey(key)) {
-        bindHoldKey(button, label, send);
+        bindHoldKey(button, label, send, group);
       } else if (index >= 0) {
-        bindTapOrLongPress(button, send, () => openKeyMenu(index));
+        bindTapOrLongPress(button, send, () => openKeyMenu(index), group);
       } else {
         button.addEventListener("click", send);
       }
@@ -443,8 +443,9 @@ export function createKeyBar({ storage, timers = PAGE_TIMERS }) {
    * @param {HTMLElement} button
    * @param {() => unknown} tap
    * @param {() => void} longPress
+   * @param {HTMLElement} group the row of keys: it outlives a redrawn button, but not its screen
    */
-  function bindTapOrLongPress(button, tap, longPress) {
+  function bindTapOrLongPress(button, tap, longPress, group) {
     let timer = 0;
     let longFired = false;
     const cancel = () => {
@@ -456,6 +457,7 @@ export function createKeyBar({ storage, timers = PAGE_TIMERS }) {
       longFired = false;
       timer = timers.setTimeout(() => {
         timer = 0;
+        if (!group.isConnected) return;
         longFired = true;
         longPress();
       }, LONG_PRESS_MS);
@@ -486,8 +488,9 @@ export function createKeyBar({ storage, timers = PAGE_TIMERS }) {
    * @param {HTMLElement} button
    * @param {string} label
    * @param {() => unknown} fire
+   * @param {HTMLElement} group the row of keys: it outlives a redrawn button, but not its screen
    */
-  function bindHoldKey(button, label, fire) {
+  function bindHoldKey(button, label, fire, group) {
     let timer = 0;
     let armedUntil = 0;
     const clear = () => {
@@ -502,11 +505,11 @@ export function createKeyBar({ storage, timers = PAGE_TIMERS }) {
       timer = timers.setTimeout(() => {
         timer = 0;
         button.classList.remove("is-holding");
-        fire();
+        if (group.isConnected) fire();
       }, HOLD_MS);
     });
     const release = () => {
-      if (!timer) return;
+      if (!timer || !group.isConnected) return;
       clear();
       intents.announce(`Hold ${label} until it fills to send it.`);
     };

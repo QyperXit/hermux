@@ -13,10 +13,9 @@
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { createdPanes } from "./created-panes";
+import { guard, herdr, tabIds } from "./shared";
 
 const ROOT = resolve(import.meta.dir, "../..");
-const herdrBin = process.env.HERDR_BIN_PATH || "herdr";
 const workspace = process.env.HERDR_WORKSPACE_ID;
 const out = process.argv[2];
 
@@ -24,14 +23,6 @@ if (process.env.HERDR_ENV !== "1" || !workspace) {
   console.error("Run this inside a Herdr pane (HERDR_ENV=1).");
   process.exit(1);
 }
-
-const guard = createdPanes();
-
-function herdr(args: string[]) {
-  const result = Bun.spawnSync([herdrBin, ...guard.herdrArgs(args)]);
-  return { exit: result.exitCode, stdout: result.stdout.toString(), stderr: result.stderr.toString() };
-}
-const tabIds = () => (JSON.parse(herdr(["tab", "list"]).stdout).result.tabs as { tab_id: string }[]).map((tab) => tab.tab_id).sort();
 
 const letters = "abcdefghijklmnopqrstuvwxyz".split("");
 const CANDIDATES: (string | string[])[] = process.env.KEY_PROBE_KEYS ? JSON.parse(process.env.KEY_PROBE_KEYS) : [

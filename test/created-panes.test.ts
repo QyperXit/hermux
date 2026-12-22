@@ -36,12 +36,18 @@ test("a live script sends through the server's prompt and keys routes only to it
 });
 
 test("every live script runs herdr, and sends to the server, only through its created-panes guard", () => {
-  const scripts = readdirSync(LIVE).filter((file) => file.endsWith(".ts") && file !== "created-panes.ts" && file !== "key-recorder.ts");
+  const scripts = readdirSync(LIVE).filter((file) => file.endsWith(".ts") && file !== "created-panes.ts" && file !== "key-recorder.ts" && file !== "shared.ts");
   expect(scripts.sort()).toEqual(["key-probe.ts", "live-check.ts", "stream-check.ts"]);
+  const shared = readFileSync(resolve(LIVE, "shared.ts"), "utf8");
+  expect(shared).toContain(`import { createdPanes } from "./created-panes";`);
+  expect(shared).toContain("export const guard = createdPanes();");
+  const spawns = [...shared.matchAll(/Bun\.spawn(?:Sync)?\(\[([^\]]*)\]/g)].map((match) => match[1]);
+  expect(spawns).toEqual(["herdrBin, ...guard.herdrArgs(args)"]);
   for (const file of scripts) {
     const source = readFileSync(resolve(LIVE, file), "utf8");
-    const spawns = [...source.matchAll(/Bun\.spawn(?:Sync)?\(\[\s*herdrBin\b([^\]]*)\]/g)].map((match) => match[1]);
-    expect([file, spawns.length > 0 && spawns.every((args) => args === ", ...guard.herdrArgs(args)")]).toEqual([file, true]);
+    expect([file, /import \{[^}]*\bherdr\b[^}]*\} from "\.\/shared";/.test(source), /\bcreatedPanes\b|\bfunction herdr\b/.test(source)]).toEqual([file, true, false]);
+    const herdrSpawns = [...source.matchAll(/Bun\.spawn(?:Sync)?\(\[\s*(?:herdrBin\b|["'`]herdr\b|process\.env\.HERDR_BIN)/g)].map((match) => match[0]);
+    expect([file, herdrSpawns]).toEqual([file, []]);
     const untemplated = [...source.matchAll(/\bfetch\((?!\s*`\$\{base\})[^\n]*/g)].map((match) => match[0]);
     expect([file, untemplated]).toEqual([file, []]);
     const paths = [...source.matchAll(/fetch\(\s*`\$\{base\}([^`]*)`/g)].map((match) => match[1]);

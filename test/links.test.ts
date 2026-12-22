@@ -16,8 +16,8 @@ const hrefs = (html: string) => [...html.matchAll(/<a [^>]*href="([^"]*)"/g)].ma
 
 describe("links in the Reader", () => {
   test("http and https addresses in prose are links that open in a new tab without an opener", () => {
-    expect(readerHtml(" See https://example.com/docs and http://localhost:3000/app for it")).toBe(
-      `<p class="p">See ${link("https://example.com/docs")} and ${link("http://localhost:3000/app")} for it</p>`,
+    expect(markup(readerHtml(" See https://example.com/docs and http://localhost:3000/app for it"))).toBe(
+      markup(`<p class="p">See ${link("https://example.com/docs")} and ${link("http://localhost:3000/app")} for it</p>`),
     );
   });
 
@@ -61,16 +61,16 @@ describe("links in the Reader", () => {
 
   test("an address in a code chip stays text, never a link; Atomic's orange link text is linked inside its own span", () => {
     expect(markup(readerHtml(` Run ${CYAN}curl https://example.com/x${RESET} now`))).toBe(markup(`<p class="p">Run <span class="a-code">curl https://example.com/x</span> now</p>`));
-    expect(readerHtml(` Open ${ORANGE}https://example.com/pr/37${RESET}.`)).toBe(
-      `<p class="p">Open <span class="a-accent">${link("https://example.com/pr/37")}</span>.</p>`,
+    expect(markup(readerHtml(` Open ${ORANGE}https://example.com/pr/37${RESET}.`))).toBe(
+      markup(`<p class="p">Open <span class="a-accent">${link("https://example.com/pr/37")}</span>.</p>`),
     );
   });
 
   test("addresses in a box-drawn block are links and the block's text is unchanged", () => {
     const panel = ["╭ LINKS ─────────────────────────────╮", "│ docs  https://example.com/docs     │", "╰────────────────────────────────────╯"].join("\n");
     const html = readerHtml(panel);
-    expect(html).toBe(
-      `<div class="block">╭ LINKS ─────────────────────────────╮\n│ docs  ${link("https://example.com/docs")}     │\n╰────────────────────────────────────╯</div>`,
+    expect(markup(html)).toBe(
+      markup(`<div class="block">╭ LINKS ─────────────────────────────╮\n│ docs  ${link("https://example.com/docs")}     │\n╰────────────────────────────────────╯</div>`),
     );
   });
 
@@ -85,14 +85,14 @@ describe("links in the Reader", () => {
 
 describe("laptop paths", () => {
   test("/tmp, /home and ~ paths get a copy key after them, not a link, and a named file its file key next; punctuation after them is left out", () => {
-    expect(readerHtml(" Wrote /tmp/out/report.txt, then ~/notes/today.md and /home/you/proj/a b.")).toBe(
-      `<p class="p">Wrote /tmp/out/report.txt${copyKey("/tmp/out/report.txt")}${fileKey("/tmp/out/report.txt")}, then ~/notes/today.md${copyKey("~/notes/today.md")}${fileKey("~/notes/today.md")} and /home/you/proj/a${copyKey("/home/you/proj/a")} b.</p>`,
+    expect(markup(readerHtml(" Wrote /tmp/out/report.txt, then ~/notes/today.md and /home/you/proj/a b."))).toBe(
+      markup(`<p class="p">Wrote /tmp/out/report.txt${copyKey("/tmp/out/report.txt")}${fileKey("/tmp/out/report.txt")}, then ~/notes/today.md${copyKey("~/notes/today.md")}${fileKey("~/notes/today.md")} and /home/you/proj/a${copyKey("/home/you/proj/a")} b.</p>`),
     );
   });
 
   test("a path in a code chip keeps its chip and gets its key after it; a path inside an address is part of the link", () => {
-    expect(readerHtml(` Edited ${CYAN}/home/you/proj/app.js${RESET} today`)).toBe(
-      `<p class="p">Edited <span class="a-code">/home/you/proj/app.js</span>${copyKey("/home/you/proj/app.js")}${fileKey("/home/you/proj/app.js")} today</p>`,
+    expect(markup(readerHtml(` Edited ${CYAN}/home/you/proj/app.js${RESET} today`))).toBe(
+      markup(`<p class="p">Edited <span class="a-code">/home/you/proj/app.js</span>${copyKey("/home/you/proj/app.js")}${fileKey("/home/you/proj/app.js")} today</p>`),
     );
     expect(markup(readerHtml(" At https://example.com/home/you/x now"))).toBe(markup(`<p class="p">At ${link("https://example.com/home/you/x")} now</p>`));
     expect(readerHtml(" and/or ./tmp/x a/home/b")).not.toContain("copy");

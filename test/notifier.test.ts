@@ -6,7 +6,7 @@ import { createRoster } from "../server/roster";
 import type { Terminal } from "../server/terminals";
 import { makeFakeHerdr, type FakeAgent, type FakeConfig } from "./fake-herdr";
 import { settle } from "./support/fake-dom";
-import { fakeClock } from "./support/key-bar";
+import { fakeClock } from "./support/fake-clock";
 import { plainText as uncoloured } from "../web/screen.js";
 import { ASK_SCREEN } from "./support/atomic-0990-question";
 import { FOOTER } from "./support/screens";

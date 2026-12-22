@@ -6,7 +6,7 @@ import { makeFakeHerdr } from "./fake-herdr";
 import { decoded, fullFrame, partialFrame } from "./support/frames";
 import { alive, until } from "./support/fake-events";
 import { settle as flush } from "./support/fake-dom";
-import { fakeClock } from "./support/key-bar";
+import { fakeClock } from "./support/fake-clock";
 import { auditCalls } from "./support/http";
 
 const ESC = "\x1b";

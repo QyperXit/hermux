@@ -2,6 +2,14 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.0.3] - 2026-12-22
+
+### Fixed
+
+- If you switch to another agent while "Back to main", opening a question or opening a subagent is still running, the rest of its key presses no longer go to the agent you switched to. They stop, and the same buttons work straight away on the agent you opened.
+- If the screen changes while you're holding Ctrl+C, Ctrl+D, Ctrl+Z or Ctrl+\, the key is no longer sent to the terminal that opened.
+- If the screen changes while your finger is down, lifting it no longer taps whatever is now under it, such as Enter on the agent that opened or a row on the list.
+
 ## [1.0.2] - 2026-12-18
 
 ### Fixed
