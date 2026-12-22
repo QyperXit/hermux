@@ -83,12 +83,14 @@ describe("a blocked Agent whose question's own typing field is open", () => {
     expect(screen.root.querySelector('label[for="message"]')!.textContent).toBe("Message weather-app");
   });
 
-  test("keeps attach and / hidden, so no menu of theirs opens to be closed by the next redraw; they come back after", () => {
+  test("shows attach but not /, and says only the box itself is not hidden; / comes back after", () => {
     const { screen, draw } = composer();
     const shown = () => [".attach", ".slash", ".send"].map((selector) => screen.root.querySelector(selector)!.shown);
-    draw({ blocked: true, answering: true });
-    expect(shown()).toEqual([false, false, true]);
-    draw({ blocked: false });
+    expect(draw({ blocked: true, answering: true })).toEqual({ hidden: false, typing: true });
+    expect(shown()).toEqual([true, false, true]);
+    expect(draw({ blocked: true })).toEqual({ hidden: true, typing: false });
+    expect(shown()).toEqual([false, false, false]);
+    expect(draw({ blocked: false })).toEqual({ hidden: false, typing: false });
     expect(shown()).toEqual([true, true, true]);
   });
 });

@@ -3,6 +3,7 @@ import { memoryStorage } from "../web/home.js";
 import { terminalHref } from "../web/routes.js";
 import { createPressGuard } from "../web/stale-press.js";
 import * as A from "./support/atomic-0100";
+import { declarations } from "./support/css";
 import { FakeSource } from "./support/event-source";
 import { fakeClock } from "./support/fake-clock";
 import { FakeDocument, FakeElement, FakeEvent, settle, type FakeEventInit } from "./support/fake-dom";
@@ -263,9 +264,11 @@ async function openPage() {
   doc.root.innerHTML = index.slice(index.indexOf("<main"), index.indexOf("<noscript"));
   const window = fakeWindow();
   const documentEvents = fakeWindow();
+  const visualViewport = Object.assign(fakeWindow(), { height: 915, scale: 1 });
   const clock = fakeClock();
   const storage = memoryStorage();
   const did: string[] = [];
+  const refusals = new Map<string, string>();
   const statuses: Record<string, string> = {};
   const intervals: (() => void)[] = [];
   const sources: FakeSource[] = [];
@@ -298,6 +301,7 @@ async function openPage() {
     const output = /^api\/terminals\/(.+)\/output$/.exec(path)?.[1];
     if (output) return { text: OUTPUTS[decodeURIComponent(output)] };
     if (path.startsWith("api/files/info")) return { name: "report.pdf", size: 1200, modified: 0, kind: "application/pdf" };
+    if (path === "api/uploads") return { path: PICTURE, name: "chart.png", size: 1200 };
     if (path.includes("/history")) return { history: null, reason: "unavailable" };
     return {};
   };
@@ -312,7 +316,7 @@ async function openPage() {
       addEventListener: documentEvents.addEventListener,
       removeEventListener: documentEvents.removeEventListener,
     }),
-    window: Object.assign(window, { setTimeout: clock.timers.setTimeout, clearTimeout: clock.timers.clearTimeout, requestAnimationFrame: clock.timers.requestAnimationFrame, matchMedia: () => ({ matches: true }), scrollTo: () => {} }),
+    window: Object.assign(window, { visualViewport, innerWidth: 412, setTimeout: clock.timers.setTimeout, clearTimeout: clock.timers.clearTimeout, requestAnimationFrame: clock.timers.requestAnimationFrame, matchMedia: () => ({ matches: true }), scrollTo: () => {} }),
     navigator: { clipboard: { writeText: async (text: string) => void did.push(`copied ${text}`) } },
     location: {
       search: "",
@@ -339,6 +343,8 @@ async function openPage() {
     fetch: async (path: string, init: RequestInit = {}) => {
       if (init.method === "POST" && !path.endsWith("/watch")) did.push(`${decodeURIComponent(path)} ${init.body}`);
       if (path.startsWith("api/files") || path.startsWith("api/pictures")) did.push(decodeURIComponent(path));
+      const refused = refusals.get(decodeURIComponent(path));
+      if (refused) return Response.json({ error: { code: "herdr_failed", message: refused } }, { status: 502 });
       return Response.json(answer(path));
     },
     setInterval: (run: () => void) => intervals.push(run),
@@ -383,6 +389,7 @@ async function openPage() {
     doc,
     clock,
     did,
+    refusals,
     find,
     flush,
     go,
@@ -402,6 +409,19 @@ async function openPage() {
     tap(target: FakeElement, pointerId = 2) {
       down(target, pointerId);
       lift(target, pointerId);
+    },
+    focus(target: FakeElement) {
+      target.focus();
+      target.dispatch("focus");
+    },
+    blur(target: FakeElement) {
+      doc.activeElement = null;
+      target.dispatch("blur");
+    },
+    resize(height: number, { width = 412, scale = 1 } = {}) {
+      Object.assign(window, { innerWidth: width });
+      Object.assign(visualViewport, { height: height / scale, scale });
+      visualViewport.fire("resize");
     },
     async refresh(change: { status?: [string, string]; output?: [string, string] }) {
       if (change.status) statuses[change.status[0]] = change.status[1];
@@ -477,14 +497,14 @@ const waysTo = (screen: string): { way: string; from: string; hops: string[] }[]
   { way: "away and back", from: screen, hops: [screen === HOME ? terminalHref(START) : HOME, screen] },
 ];
 
-describe("a press on one screen, lifted on another", () => {
-  let page: Page;
-  beforeAll(async () => {
-    page = await openPage();
-  });
-  afterAll(() => page.restore());
-  beforeEach(() => page.reset());
+let page: Page;
+beforeAll(async () => {
+  page = await openPage();
+});
+afterAll(() => page.restore());
+beforeEach(() => page.reset());
 
+describe("a press on one screen, lifted on another", () => {
   const travel = async (hops: string[]) => {
     for (const hop of hops) page.go(hop);
     await page.flush();
@@ -661,5 +681,319 @@ describe("a press on one screen, lifted on another", () => {
         expect(shown()).toEqual([layer]);
       }
     });
+  });
+});
+
+const KEYS_PATH = `api/terminals/${START}/keys`;
+const OUTPUT_PATH = `api/terminals/${START}/output`;
+const notice = () => page.doc.root.querySelector(".notice")!;
+const pressKey = async (key: string) => {
+  page.tap(page.find(`.key[data-key="${key}"]`));
+  await page.flush();
+};
+
+describe("the note", () => {
+  beforeEach(async () => {
+    page.refusals.clear();
+    await page.refresh({});
+  });
+
+  test("floats over the output's bottom edge, outside the controls, beside the Latest button and never under it", async () => {
+    await pressKey("esc");
+    expect(notice().textContent).toBe("Sent Esc");
+    expect(notice().closest(".controls")).toBe(null);
+    const foot = notice().parent!;
+    expect(foot.children.map((each) => each.getAttribute("class"))).toEqual(["notice", "latest"]);
+    expect(foot.parent!.getAttribute("class")).toBe("output-wrap");
+    expect(declarations(".output-foot")).toMatchObject({ position: "absolute", display: "flex", "pointer-events": "none" });
+    expect(declarations(".output-foot > *")).toMatchObject({ "pointer-events": "auto" });
+    expect(declarations(".latest")).toMatchObject({ flex: "none", "margin-left": "auto" });
+    expect(declarations(".notice")).toMatchObject({ "min-width": "0", "overflow-wrap": "anywhere", background: "var(--face)" });
+  });
+
+  test("an ordinary one goes after a few seconds; a problem stays until the next note or a tap on it", async () => {
+    await pressKey("esc");
+    expect([notice().textContent, notice().getAttribute("role")]).toEqual(["Sent Esc", "status"]);
+    page.clock.advance(3000);
+    expect(notice().textContent).toBe("Sent Esc");
+    page.clock.advance(3000);
+    expect(notice().textContent).toBe("");
+
+    page.refusals.set(KEYS_PATH, "herdr is busy.");
+    await pressKey("esc");
+    const problem = notice().textContent;
+    expect([problem, notice().getAttribute("role")]).toEqual([expect.stringContaining("Esc not sent."), "alert"]);
+    page.clock.advance(60_000);
+    expect(notice().textContent).toBe(problem);
+    page.tap(notice());
+    expect(notice().textContent).toBe("");
+
+    await pressKey("esc");
+    page.refusals.clear();
+    await pressKey("esc");
+    expect(notice().textContent).toBe("Sent Esc");
+  });
+
+  test("an earlier note's timer never clears a later one, on the same screen or the next", async () => {
+    await pressKey("esc");
+    page.clock.advance(3000);
+    await pressKey("enter");
+    page.clock.advance(3000);
+    expect(notice().textContent).toBe("Sent Enter");
+    page.refusals.set(KEYS_PATH, "herdr is busy.");
+    await pressKey("esc");
+    const problem = notice().textContent;
+    page.clock.advance(60_000);
+    expect(notice().textContent).toBe(problem);
+    page.refusals.clear();
+
+    await pressKey("esc");
+    page.clock.advance(3000);
+    page.go(terminalHref(PATHS));
+    await page.flush();
+    await pressKey("enter");
+    page.clock.advance(3000);
+    expect(notice().textContent).toBe("Sent Enter");
+  });
+
+  test("a failing output says so until a read works; tapped away, it stays away while the same failure lasts", async () => {
+    page.refusals.set(OUTPUT_PATH, "herdr is busy.");
+    await page.refresh({});
+    const stale = () => expect(notice().textContent).toMatch(/^Output not updated\. .* Retrying…$/);
+    stale();
+    page.clock.advance(60_000);
+    stale();
+    page.tap(notice());
+    await page.refresh({});
+    expect(notice().textContent).toBe("");
+    page.refusals.clear();
+    await page.refresh({});
+    page.refusals.set(OUTPUT_PATH, "herdr is busy.");
+    await page.refresh({});
+    stale();
+    page.refusals.clear();
+    await page.refresh({});
+    expect(notice().textContent).toBe("");
+  });
+});
+
+describe("the keys while the message box has the focus", () => {
+  const FULL = 915;
+  const WITH_KEYBOARD = 560;
+  const box = () => page.find("#message");
+  const keysHidden = () => page.doc.root.querySelector("#app")!.classList.contains("is-composing");
+  beforeEach(() => page.resize(FULL));
+
+  test("hide while the on-screen keyboard is open, return when it closes with the focus and text kept, and hide again when it reopens", () => {
+    box().value = "half a thought";
+    page.focus(box());
+    expect(keysHidden()).toBe(false);
+    for (let round = 0; round < 2; round++) {
+      page.resize(WITH_KEYBOARD);
+      expect(keysHidden()).toBe(true);
+      page.resize(FULL);
+      expect(keysHidden()).toBe(false);
+    }
+    expect([page.doc.activeElement, box().value]).toEqual([box(), "half a thought"]);
+    page.resize(WITH_KEYBOARD);
+    page.blur(box());
+    expect(keysHidden()).toBe(false);
+    box().value = "";
+  });
+
+  test("stay when only the browser's own bar shows or the page is pinched", () => {
+    page.focus(box());
+    page.resize(FULL - 56);
+    expect(keysHidden()).toBe(false);
+    page.resize(FULL, { scale: 2.5 });
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("follow the keyboard through a turn of the phone", () => {
+    page.focus(box());
+    page.resize(WITH_KEYBOARD);
+    page.resize(150, { width: 915 });
+    expect(keysHidden()).toBe(true);
+    page.resize(330, { width: 915 });
+    expect(keysHidden()).toBe(false);
+    page.resize(150, { width: 915 });
+    expect(keysHidden()).toBe(true);
+    page.resize(WITH_KEYBOARD);
+    expect(keysHidden()).toBe(true);
+    page.resize(FULL);
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("a page made shorter for good, as by split screen, still counts the keyboard from its new height", () => {
+    page.resize(450);
+    page.focus(box());
+    expect(keysHidden()).toBe(false);
+    page.resize(200);
+    expect(keysHidden()).toBe(true);
+    page.resize(450);
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("a page made shorter while the box has the focus shows them again at the keyboard's next close, and every one after", () => {
+    page.resize(839);
+    page.focus(box());
+    page.resize(540);
+    page.resize(839);
+    page.resize(400);
+    for (let round = 0; round < 3; round++) {
+      page.resize(200);
+      expect(keysHidden()).toBe(true);
+      page.resize(400);
+      expect(keysHidden()).toBe(false);
+    }
+  });
+
+  test("a page made shorter while the box has the focus shows them once it loses it, and at every keyboard close after it has it again", () => {
+    page.resize(839);
+    page.focus(box());
+    page.resize(400);
+    page.blur(box());
+    expect(keysHidden()).toBe(false);
+    page.focus(box());
+    for (let round = 0; round < 2; round++) {
+      page.resize(200);
+      expect(keysHidden()).toBe(true);
+      page.resize(400);
+      expect(keysHidden()).toBe(false);
+    }
+  });
+
+  test("hide again when the box loses and regains the focus with the keyboard still up, and through its suggestion strip after", () => {
+    page.focus(box());
+    page.resize(WITH_KEYBOARD);
+    for (let round = 0; round < 2; round++) {
+      page.blur(box());
+      expect(keysHidden()).toBe(false);
+      page.focus(box());
+      expect(keysHidden()).toBe(true);
+    }
+    for (const height of [WITH_KEYBOARD - 48, WITH_KEYBOARD]) {
+      page.resize(height);
+      expect(keysHidden()).toBe(true);
+    }
+    page.resize(FULL);
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("stay when the box regains the focus after the keyboard closed without it, at once or in small steps", () => {
+    for (const closing of [[FULL], [600, 660, 720, 780, 840, FULL]]) {
+      page.focus(box());
+      page.resize(WITH_KEYBOARD);
+      page.blur(box());
+      for (const height of closing) page.resize(height);
+      page.focus(box());
+      expect(keysHidden()).toBe(false);
+      page.resize(WITH_KEYBOARD);
+      expect(keysHidden()).toBe(true);
+      page.resize(FULL);
+      expect(keysHidden()).toBe(false);
+      page.blur(box());
+    }
+  });
+
+  test("hide again when the box regains the focus while the keyboard is still on its way out, until it is gone", () => {
+    page.focus(box());
+    page.resize(WITH_KEYBOARD);
+    page.blur(box());
+    page.resize(WITH_KEYBOARD + 60);
+    page.focus(box());
+    expect(keysHidden()).toBe(true);
+    page.resize(FULL);
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("stay hidden while the open keyboard grows and shrinks a little, as with its suggestion strip", () => {
+    page.focus(box());
+    page.resize(WITH_KEYBOARD);
+    for (const height of [WITH_KEYBOARD - 48, WITH_KEYBOARD, WITH_KEYBOARD + 48, WITH_KEYBOARD - 48, WITH_KEYBOARD + 48]) {
+      page.resize(height);
+      expect(keysHidden()).toBe(true);
+    }
+    page.resize(FULL);
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("follow a keyboard that slides in and out in steps", () => {
+    page.focus(box());
+    for (const height of [860, 780, 680, 600, WITH_KEYBOARD]) page.resize(height);
+    expect(keysHidden()).toBe(true);
+    for (const height of [600, 680, 780, 860, FULL]) page.resize(height);
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("return after the keyboard closes on a page opened with it already up", () => {
+    page.resize(WITH_KEYBOARD);
+    page.focus(box());
+    page.resize(FULL);
+    expect(keysHidden()).toBe(false);
+    page.resize(WITH_KEYBOARD);
+    expect(keysHidden()).toBe(true);
+    page.resize(FULL);
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("return when the keyboard closes after a turn to a much shorter page, or closes in the turn itself", () => {
+    page.resize(783);
+    page.focus(box());
+    page.resize(483);
+    page.resize(130, { width: 915 });
+    expect(keysHidden()).toBe(true);
+    page.resize(280, { width: 915 });
+    expect(keysHidden()).toBe(false);
+    page.resize(483);
+    page.resize(783);
+    page.resize(483);
+    page.resize(330, { width: 915 });
+    expect(keysHidden()).toBe(false);
+  });
+
+  test("leaving the screen shows them again on the next one, keyboard open or not", async () => {
+    page.focus(box());
+    page.resize(WITH_KEYBOARD);
+    expect(keysHidden()).toBe(true);
+    page.go(terminalHref(PATHS));
+    await page.flush();
+    expect(keysHidden()).toBe(false);
+    page.doc.activeElement = null;
+    page.resize(FULL);
+    expect(keysHidden()).toBe(false);
+  });
+});
+
+describe("a picture in a typed answer", () => {
+  test("goes after the answer's text, or alone, in one send; its menu stays open across refreshes and / stays hidden", async () => {
+    const before = OUTPUTS[QUESTION];
+    await page.refresh({ status: [QUESTION, "blocked"], output: [QUESTION, A.TYPE_FOCUSED_SCREEN] });
+    page.go(terminalHref(QUESTION));
+    await page.flush();
+    const field = page.find("#message");
+    expect([field.placeholder, page.doc.root.querySelector(".slash")!.shown]).toEqual(["Your answer", false]);
+    for (const [typed, sent] of [
+      ["Like this one ", `Like this one ${PICTURE}`],
+      ["", PICTURE],
+    ]) {
+      page.tap(page.find(".attach"));
+      await page.refresh({ output: [QUESTION, typed ? A.TYPE_TYPED_SCREEN : A.TYPE_FOCUSED_SCREEN] });
+      expect(page.state().layers).toEqual([".clip-menu"]);
+      const input = page.doc.root.querySelector(".attach-input")!;
+      Object.assign(input, { click: () => {}, files: [new File(["x"], "chart.png", { type: "image/png" })] });
+      page.tap(page.find(".clip-gallery"));
+      input.dispatch("change");
+      for (let turn = 0; turn < 5; turn++) await page.flush();
+      expect(page.find(".attachment").getAttribute("data-state")).toBe("attached");
+      page.did.length = 0;
+      field.value = typed;
+      page.tap(page.find(".send"));
+      page.tap(page.find(".send"));
+      await page.flush();
+      expect(page.did).toEqual([`api/terminals/${QUESTION}/prompt ${JSON.stringify({ text: sent, kind: "atomic" })}`]);
+      expect([field.value, page.doc.root.querySelectorAll(".attachment").length]).toEqual(["", 0]);
+    }
+    await page.refresh({ status: [QUESTION, "idle"], output: [QUESTION, before] });
   });
 });

@@ -56,6 +56,8 @@ const client = demo ? (await import("./sample-data.js")).createSampleClient() : 
 const openedStore = demo ? memoryStorage() : localStorage;
 
 const TOUCH_SETTLE_MS = 1200;
+const NOTE_MS = 5000;
+const KEYBOARD_MIN_PX = 120;
 
 const app = need(document, "#app");
 
@@ -69,6 +71,10 @@ const session = createSession({
 let quietUntil = 0;
 /** @type {TimerId} */
 let deferredRender = 0;
+let noteTimer = 0;
+let pageWidth = 0;
+let restingHeight = 0;
+let keyboardOpen = false;
 
 const sheet = createSheet({
   app,
@@ -225,11 +231,13 @@ function renderTerminalScreen() {
         </div>
         <div class="live"></div>
       </div>
-      <button class="latest" type="button" hidden>${icon("i-latest")}Latest</button>
+      <div class="output-foot">
+        <p class="notice" role="status" aria-live="polite"></p>
+        <button class="latest" type="button" hidden>${icon("i-latest")}Latest</button>
+      </div>
     </div>
     <div class="controls">
       ${composerHtml()}
-      <p class="notice" role="status" aria-live="polite"></p>
     </div>`;
   bindTerminalScreen();
 }
@@ -252,10 +260,12 @@ function updateTerminalScreen(view) {
     need(app, ".identity-name").textContent = `Pane ${view.route.paneId} is no longer there.`;
     need(app, ".terminals-key").hidden = true;
     need(app, ".controls").hidden = true;
+    need(app, ".notice").hidden = true;
     need(app, ".state").hidden = true;
     return;
   }
   need(app, ".controls").hidden = false;
+  need(app, ".notice").hidden = false;
   need(app, ".state").hidden = false;
   const shell = isShell(terminal);
   if (!shell) recordOpened(openedStore, terminal);
@@ -333,6 +343,8 @@ function renderOutput(view) {
 function notify(message, { error = false } = {}) {
   const notice = find(app, ".notice");
   if (!notice) return;
+  window.clearTimeout(noteTimer);
+  if (!error) noteTimer = window.setTimeout(() => (notice.textContent = ""), NOTE_MS);
   delete notice.dataset.stale;
   notice.textContent = message;
   notice.classList.toggle("is-error", error);
@@ -354,6 +366,7 @@ async function sendPrompt(text) {
 function bindTerminalScreen() {
   const output = need(app, ".output");
   const latest = need(app, ".latest");
+  const notice = need(app, ".notice");
   /** @type {HTMLFormElement} */
   const form = need(app, ".composer");
   /** @type {HTMLTextAreaElement} */
@@ -375,6 +388,7 @@ function bindTerminalScreen() {
     output.scrollTo({ top: output.scrollHeight, behavior: "smooth" });
     latest.hidden = true;
   });
+  notice.addEventListener("click", () => (notice.textContent = ""));
 
   need(app, ".terminals-key").addEventListener("click", () => {
     const { workspace, route } = session.snapshot();
@@ -389,7 +403,7 @@ function bindTerminalScreen() {
 
   const fit = () => fitField(textarea);
   textarea.addEventListener("input", fit);
-  textarea.addEventListener("focus", () => app.classList.add("is-composing"));
+  textarea.addEventListener("focus", drawComposing);
   textarea.addEventListener("blur", () => app.classList.remove("is-composing"));
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
@@ -400,6 +414,25 @@ function bindTerminalScreen() {
       fit();
     }
   });
+}
+
+function drawComposing() {
+  app.classList.toggle("is-composing", keyboardOpen && document.activeElement?.id === "message");
+}
+
+function readKeyboard() {
+  const viewport = window.visualViewport;
+  if (!viewport) return;
+  const height = viewport.height * viewport.scale;
+  const following = keyboardOpen || document.activeElement?.id === "message";
+  const turned = window.innerWidth !== pageWidth;
+  const jumped = Math.abs(height - restingHeight) > KEYBOARD_MIN_PX;
+  if (turned) keyboardOpen &&= pageWidth - height > KEYBOARD_MIN_PX;
+  else if (jumped && following) keyboardOpen = height < restingHeight;
+  if (turned || !following) restingHeight = height;
+  else restingHeight = keyboardOpen ? Math.min(restingHeight, height) : Math.max(restingHeight, height);
+  pageWidth = window.innerWidth;
+  drawComposing();
 }
 
 /** @param {string} paneId */
@@ -497,6 +530,7 @@ notifications.subscribe(() => {
   if (session.snapshot().route.name !== "agent") renderList();
 });
 
+window.visualViewport?.addEventListener("resize", readKeyboard);
 window.addEventListener("hashchange", onRouteChange);
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible") {
@@ -505,6 +539,7 @@ document.addEventListener("visibilitychange", () => {
   } else session.hidden();
 });
 
+readKeyboard();
 onRouteChange();
 session.start(document.visibilityState === "visible");
 notifications.refresh();

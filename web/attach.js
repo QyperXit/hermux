@@ -188,7 +188,7 @@ export function createAttachment({ client, previews = BROWSER_PREVIEWS, prepare 
       drawGroup();
     },
 
-    /** @param {boolean} hidden attach is hidden: the message box is, or it types into a question */
+    /** @param {boolean} hidden attach is hidden, with the message box */
     setHidden(hidden) {
       if (hidden) menu.close({ focus: false });
     },

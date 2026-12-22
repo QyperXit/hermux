@@ -1071,14 +1071,28 @@ button {
   color: var(--ink-soft);
 }
 
-.latest {
+.output-foot {
   position: absolute;
   right: var(--gutter);
   bottom: 12px;
+  left: var(--gutter);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--unit);
+  pointer-events: none;
+}
+
+.output-foot > * {
+  pointer-events: auto;
+}
+
+.latest {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   height: var(--key);
+  margin-left: auto;
   padding: 0 14px 0 10px;
   border: 0;
   border-radius: var(--radius);
@@ -1926,7 +1940,17 @@ button {
 }
 
 .notice {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: var(--key);
+  padding: var(--unit) 12px;
+  border: 1px solid var(--rule);
+  border-radius: var(--radius);
+  background: var(--face);
+  box-shadow: 0 -4px 16px var(--switcher-shade);
   font-size: var(--text-s);
+  overflow-wrap: anywhere;
   color: var(--ink-soft);
 }
 

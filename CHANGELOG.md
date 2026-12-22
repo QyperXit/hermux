@@ -2,6 +2,22 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.1.0] - 2026-12-22
+
+### Added
+
+- You can attach pictures while typing an answer to an agent's question. The paperclip now shows there too, and the pictures' paths go in after your answer, as they do in a message.
+
+### Changed
+
+- Short notes such as "Sent Ctrl C" now float just above the keys and go away after a few seconds. A problem, such as a message that wasn't sent, stays until the next note or until you tap it.
+- The keys hide only while the on-screen keyboard is open. On a computer, or with a separate keyboard, they now stay visible while you type.
+
+### Fixed
+
+- The keys no longer disappear after you press Ctrl+C. The note that appeared used to push the controls up under your finger, so letting go could tap the message box, which hid the keys, or open the saved commands.
+- The keys come back when you close the on-screen keyboard. Before, they could stay hidden until you tapped somewhere else.
+
 ## [1.0.4] - 2026-12-22
 
 ### Fixed

@@ -110,7 +110,7 @@ describe("no prompt on screen: the message box hides and says why", () => {
     draw("idle", A.USAGE_SCREEN, "shell");
     expect([shown(".composer"), shown(".prompt-note")]).toEqual([true, false]);
     draw("blocked", A10.TYPE_OPEN_SCREEN);
-    expect([shown(".composer"), shown(".prompt-note"), shown(".attach")]).toEqual([true, false, false]);
+    expect([shown(".composer"), shown(".prompt-note"), shown(".attach")]).toEqual([true, false, true]);
     draw("blocked", A10.QUESTION_SCREEN);
     expect([shown(".composer"), shown(".prompt-note"), shown(".blocked-note")]).toEqual([false, false, true]);
   });

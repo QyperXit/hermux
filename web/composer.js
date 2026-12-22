@@ -34,7 +34,7 @@ export const composerHtml = () => `
  *   `target`: whoever is on screen. `asked`: a question is on screen. `answering`: the
  *   question's own typing field is open, so the box types into it. `card`: a waiting
  *   subagent's card leaves the main prompt free. `covered`: a panel covers Atomic's prompt.
- * @returns {boolean} whether "/" and attach are hidden: the box is hidden, or it types into a question
+ * @returns {{ hidden: boolean, typing: boolean }} `hidden`: the box is, with "/" and attach. `typing`: it types into a question, without "/".
  */
 export function drawComposer(screen, { target, sending, blocked, asked = false, answering = false, card = false, covered = false }) {
   const typing = (blocked || asked) && answering;
@@ -53,9 +53,8 @@ export function drawComposer(screen, { target, sending, blocked, asked = false, 
   send.setAttribute("aria-label", `${sending ? "Sending" : "Send"} ${typing ? "your answer " : ""}to ${target}`);
   need(screen, ".saved").setAttribute("aria-label", `Send a saved command to ${target}`);
   need(screen, ".composer").hidden = hidden;
-  need(screen, ".attach").hidden = typing;
   need(screen, ".slash").hidden = typing;
   need(screen, ".blocked-note").hidden = !waits;
   need(screen, ".prompt-note").hidden = !uncovered;
-  return hidden || typing;
+  return { hidden, typing };
 }

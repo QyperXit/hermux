@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { controlsScreen } from "./support/controls";
 import * as A from "./support/atomic-0100";
 import * as A10 from "./support/atomic-01010";
+import * as A26 from "./support/atomic-01026";
 
 describe("the controls beside the subagent card", () => {
   test("the saved commands and the attach menu stay open across redraws while the card leaves the message box shown", () => {
@@ -45,19 +46,34 @@ describe("the controls beside the subagent card", () => {
     }
   });
 
-  test("they close when a question's typing field opens, so a saved command can't go as the answer", () => {
+  test("/ hides and its popover closes when a question's typing field opens, so a saved command can't go as the answer", () => {
     for (const typing of [A.TYPE_FOCUSED_SCREEN, A.TYPE_TYPED_SCREEN]) {
       const { draw, click, root, shown } = controlsScreen();
       draw("working", A.MAIN_AGAIN_SCREEN);
       click(".slash");
       expect(ownMenuState(root).saved).toEqual([true, "true"]);
       draw("working", typing);
-      expect([shown(".composer"), shown(".slash"), shown(".attach")]).toEqual([true, false, false]);
+      expect([shown(".composer"), shown(".slash"), shown(".attach")]).toEqual([true, false, true]);
       expect(ownMenuState(root).saved).toEqual([false, "false"]);
-      draw("working", A.MAIN_AGAIN_SCREEN);
+    }
+  });
+
+  test("the attach menu opens over a typed answer, stays open across redraws, and closes with the field or under a panel", () => {
+    for (const [status, closing] of [
+      ["working", A.QUESTION_SCREEN],
+      ["blocked", A.MAIN_AGAIN_SCREEN],
+      ["idle", A26.USAGE_SCREEN],
+    ]) {
+      const { draw, click, root, shown } = controlsScreen();
+      draw("working", A.TYPE_FOCUSED_SCREEN);
       click(".attach");
       expect(ownMenuState(root).clip).toEqual([true, "true"]);
-      draw("working", typing);
+      for (const typing of [A.TYPE_FOCUSED_SCREEN, A.TYPE_TYPED_SCREEN, A.TYPE_FOCUSED_SCREEN]) draw("working", typing);
+      expect(ownMenuState(root).clip).toEqual([true, "true"]);
+      draw(status, closing);
+      expect([shown(".composer"), shown(".attach"), shown(".slash")]).toEqual([false, false, false]);
+      expect(ownMenuState(root).clip).toEqual([false, "false"]);
+      draw("working", A.TYPE_FOCUSED_SCREEN);
       expect(ownMenuState(root).clip).toEqual([false, "false"]);
     }
   });

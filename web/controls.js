@@ -23,7 +23,7 @@ export function drawTerminalControls(page, { terminal, sending, screen }, { keyB
   const shown = agentScreen ? shownAgent(agentScreen) : null;
   const waiting = agentScreen && !question ? waitingSubagent(agentScreen) : null;
   const target = shown ? `@${shown.name}` : sendTarget(terminal);
-  const menusHidden = drawComposer(page, { target, sending, blocked: terminal.status === "blocked", asked: Boolean(question), answering: takesTypedAnswer(question), card: Boolean(waiting), covered: Boolean(agentScreen && promptCovered(agentScreen)) });
+  const box = drawComposer(page, { target, sending, blocked: terminal.status === "blocked", asked: Boolean(question), answering: takesTypedAnswer(question), card: Boolean(waiting), covered: Boolean(agentScreen && promptCovered(agentScreen)) });
   const draft = Boolean(agentScreen && promptState(agentScreen) === "draft");
   drawQuestionCard(page, waiting, { target: sendTarget(terminal), draft });
   const paused = terminal.status === "paused" && agentScreen !== null && !question && !waiting && !shown;
@@ -31,6 +31,6 @@ export function drawTerminalControls(page, { terminal, sending, screen }, { keyB
   drawSubagentStrip(page, shown);
   page.classList.toggle("has-question", Boolean(question));
   page.classList.toggle("has-subagent-card", Boolean(waiting));
-  keyBar.setHidden(menusHidden);
-  attachment.setHidden(menusHidden);
+  keyBar.setHidden(box.hidden || box.typing);
+  attachment.setHidden(box.hidden);
 }
