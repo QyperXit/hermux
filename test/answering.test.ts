@@ -549,6 +549,7 @@ describe("bringing an agent to Atomic's screen", () => {
       [
         "ignored",
         async (page) => {
+          page.atomic = A.FOCUSED_SCREEN;
           await page.leave();
           await page.wait(STEP_MS);
           await page.open();
@@ -752,7 +753,9 @@ describe("leaving an agent while it is being brought to Atomic's screen", () => 
       await settle();
       expect(page.sent()).toEqual([run.steps[0][1]]);
       await page.release();
-      const sent = [run.steps[0][1], run.steps[0][1]];
+      const sent = [run.steps[0][1]];
+      expect(page.sent()).toEqual(sent);
+      await page.wait(STEP_MS * 3);
       expect(page.sent()).toEqual(sent);
       for (const [screen, keys] of run.steps.slice(1)) {
         await page.shows(screen);
@@ -784,6 +787,311 @@ describe("leaving an agent while it is being brought to Atomic's screen", () => 
       expect(page.notices).toEqual([said(run.done[1])]);
     });
   }
+});
+
+const RETURNS = DEPARTURES.filter(([where]) => where.endsWith("and back"));
+const [BACK_TO_MAIN, OPEN_QUESTION, HELPER_ROW] = RUNS;
+const NOT_FINISHED = expect.stringContaining("didn't finish. Check the screen and try again.");
+
+// Runs it up to its step `last`, whose key is gone, or still on its way.
+async function runTo(last: number, { tap, steps }: Run, { inFlight = false } = {}) {
+  const page = await phone(steps[0][0]);
+  page.holding = inFlight && last === 0;
+  tap(page);
+  await settle();
+  for (let step = 1; step <= last; step++) {
+    page.holding = inFlight && step === last;
+    await page.shows(steps[step][0]);
+  }
+  expect(page.sent()).toEqual(steps.slice(0, last + 1).map(([, keys]) => keys));
+  page.holding = false;
+  return page;
+}
+
+async function finish(page: Page, run: Run, from: number) {
+  const sent = page.sent();
+  for (const [screen, keys] of run.steps.slice(from)) {
+    await page.shows(screen);
+    sent.push(keys);
+    expect(page.sent()).toEqual(sent);
+  }
+  await page.shows(run.done[0]);
+  await page.wait(STEP_MS * 20);
+  expect(page.sent()).toEqual(sent);
+  expect(page.notices).toEqual([said(run.done[1])]);
+}
+
+describe("tapping again after leaving an agent and coming back", () => {
+  for (const run of RUNS) {
+    run.steps.forEach(([, keys], last) => {
+      for (const [where, goAndReturn] of RETURNS) {
+        for (const inFlight of [false, true]) {
+          test(`${run.label}, step ${last + 1} (${keys}) ${inFlight ? "on its way" : "gone"}, ${where}: not sent again, and the new run finishes once the screen shows it took`, async () => {
+            const page = await runTo(last, run, { inFlight });
+            await goAndReturn(page);
+            run.tap(page);
+            await settle();
+            await page.release();
+            await page.wait(STEP_MS * 3);
+            expect(page.sent()).toHaveLength(last + 1);
+            expect(page.notices).toEqual([]);
+            await finish(page, run, last + 1);
+          });
+        }
+      }
+
+      test(`${run.label}, step ${last + 1} (${keys}): on a screen that never changes it sends nothing and says so; the next tap starts fresh`, async () => {
+        const page = await runTo(last, run);
+        await page.leave();
+        await page.wait(STEP_MS * 100);
+        await page.open();
+        page.clear();
+        run.tap(page);
+        await settle();
+        for (let step = 0; step < 15; step++) await page.wait(STEP_MS);
+        await page.wait(STEP_MS - 1);
+        expect(page.notices).toEqual([]);
+        await page.wait(1);
+        expect(page.sent()).toEqual([]);
+        expect(page.notices).toEqual([{ message: NOT_FINISHED, error: true }]);
+        page.clear();
+        run.tap(page);
+        await settle();
+        expect(page.sent()).toEqual([keys]);
+        await finish(page, run, last + 1);
+      });
+
+      test(`${run.label}, step ${last + 1} (${keys}) refused after leaving: not taken as sent`, async () => {
+        const page = await runTo(last, run, { inFlight: true });
+        await page.leave();
+        await page.open();
+        page.sendFails = busy();
+        await page.release();
+        page.sendFails = null;
+        page.clear();
+        run.tap(page);
+        await settle();
+        expect(page.sent()).toEqual([keys]);
+        await finish(page, run, last + 1);
+      });
+
+      test(`${run.label}, step ${last + 1} (${keys}): a read that fails, in the left run or the new one, doesn't forget it`, async () => {
+        const page = await runTo(last, run);
+        page.holdingReads = true;
+        await page.wait(STEP_MS);
+        await page.leave();
+        page.readFails = busy();
+        await page.releaseReads();
+        await page.open();
+        page.clear();
+        run.tap(page);
+        await settle();
+        expect(page.notices).toEqual([{ message: expect.stringContaining("stopped. herdr is busy."), error: true }]);
+        page.readFails = null;
+        page.clear();
+        run.tap(page);
+        await settle();
+        expect(page.sent()).toEqual([]);
+        await finish(page, run, last + 1);
+      });
+    });
+
+    test(`${run.label}: left and tapped again more than once, its key still goes once`, async () => {
+      const page = await runTo(0, run);
+      for (let time = 0; time < 3; time++) {
+        await page.leave();
+        await page.open();
+        run.tap(page);
+        await settle();
+        await page.wait(STEP_MS);
+      }
+      expect(page.sent()).toEqual([run.steps[0][1]]);
+      await finish(page, run, 1);
+    });
+
+    test(`${run.label}: a refused key still on its way when it is tapped again goes once more`, async () => {
+      const page = await runTo(0, run, { inFlight: true });
+      await page.leave();
+      await page.open();
+      run.tap(page);
+      page.holdingReads = true;
+      page.sendFails = busy();
+      await page.release();
+      page.sendFails = null;
+      await page.releaseReads();
+      expect(page.sent()).toEqual([run.steps[0][1], run.steps[0][1]]);
+      await finish(page, run, 1);
+    });
+
+    test(`${run.label}: a run that finished, by its own keys or not, leaves nothing to a later tap`, async () => {
+      const page = await runTo(run.steps.length - 1, run);
+      await page.leave();
+      await page.open();
+      run.tap(page);
+      await settle();
+      await page.shows(run.done[0]);
+      expect(page.notices).toEqual([said(run.done[1])]);
+      for (let time = 0; time < 2; time++) {
+        page.clear();
+        await page.leave();
+        page.atomic = run.steps[0][0];
+        await page.open();
+        run.tap(page);
+        await settle();
+        expect(page.sent()).toEqual([run.steps[0][1]]);
+        await finish(page, run, 1);
+      }
+    });
+
+    test(`${run.label}: a key waiting in one agent doesn't hold back another, and is still remembered after`, async () => {
+      const page = await runTo(0, run);
+      page.other = run.steps[0][0];
+      await page.open(OTHER);
+      run.tap(page);
+      await settle();
+      const sent = [run.steps[0][1], `${OTHER} atomic ${run.steps[0][1]}`];
+      expect(page.sent()).toEqual(sent);
+      await page.open();
+      run.tap(page);
+      await settle();
+      await page.wait(STEP_MS);
+      expect(page.sent()).toEqual(sent);
+      await finish(page, run, 1);
+    });
+  }
+
+  test("another of these taps waits for the old key too, then goes its own way", async () => {
+    const cases: [string, Run, number, Run, string, string | null][] = [
+      ["↓ for the question, then Back to main", OPEN_QUESTION, 0, BACK_TO_MAIN, A.FOCUSED_SCREEN, "keys: up"],
+      ["⏎ for the question, then Back to main", OPEN_QUESTION, 1, BACK_TO_MAIN, A.QUESTION_SCREEN, null],
+      ["⏎ for main, then Open the question", BACK_TO_MAIN, 2, OPEN_QUESTION, A.MAIN_AGAIN_SCREEN, null],
+      ["⏎ for a helper, then Back to main", HELPER_ROW, 1, BACK_TO_MAIN, A.PAUSED_SHOWN_SCREEN, "keys: down"],
+      ["↑ for a helper, then Back to main", HELPER_ROW, 0, BACK_TO_MAIN, A.PAUSED_MAIN_SCREEN, null],
+    ];
+    for (const [name, first, last, second, took, keys] of cases) {
+      const page = await runTo(last, first);
+      await page.leave();
+      await page.open();
+      page.clear();
+      second.tap(page);
+      await settle();
+      await page.wait(STEP_MS * 3);
+      expect([name, page.sent(), page.notices]).toEqual([name, [], []]);
+      await page.shows(took);
+      expect([name, page.sent()]).toEqual([name, keys ? [keys] : []]);
+      expect([name, page.notices.length]).toEqual([name, keys ? 0 : 1]);
+    }
+  });
+
+  test("another helper's row is counted from where the old arrows left the cursor", async () => {
+    const scribed = (screen: string) => replaced(replaced(screen, "   ◌ worker", "   ‖ scribe"), "waiting on bash", "paused");
+    const down = scribed(TASKS_DOWN_SCREEN);
+    const page = await phone(scribed(plainText(A.TASKS_SCREEN)));
+    page.answering.openHelper({ name: "scribe", row: 2 });
+    await settle();
+    expect(page.sent()).toEqual(["keys: down down"]);
+    await page.leave();
+    await page.open();
+    page.answering.openHelper({ name: "worker", row: 1 });
+    await settle();
+    await page.shows(down);
+    expect(page.sent()).toEqual(["keys: down down"]);
+    await page.shows(replaced(replaced(down, " ❯ ‖ worker", "   ‖ worker"), "   ‖ scribe", " ❯ ‖ scribe"));
+    expect(page.sent()).toEqual(["keys: down down", "keys: up"]);
+    await page.shows(down);
+    expect(page.sent()).toEqual(["keys: down down", "keys: up", "keys: enter"]);
+    expect(page.notices).toEqual([]);
+  });
+
+  test("a helper of the same name on another row isn't taken for the one tapped", async () => {
+    const page = await phone(replaced(plainText(A.TASKS_PAUSED_SCREEN), "   ● worker", "   ‖ asker"));
+    page.answering.openHelper(ASKER);
+    await settle();
+    await page.leave();
+    await page.open();
+    page.answering.openHelper({ name: "asker", row: 1 });
+    await settle();
+    await page.shows(A.PAUSED_SHOWN_SCREEN);
+    expect(page.sent()).toEqual(["keys: enter"]);
+    expect(page.notices).toEqual([warned("Atomic's /tasks list isn't on screen. Tap Show helpers first.")]);
+  });
+
+  test("once the phone has shown the old key took, what is pressed next doesn't hold back a tap", async () => {
+    const cases: [string, Run, number, string, string, Run, string][] = [
+      ["Esc out of the list", OPEN_QUESTION, 0, A.FOCUSED_SCREEN, A.WAITING_SCREEN, OPEN_QUESTION, "keys: down"],
+      ["the question answered", OPEN_QUESTION, 1, A.QUESTION_SCREEN, A.SHOWN_WORKING_SCREEN, BACK_TO_MAIN, "keys: down"],
+      ["the list opened again", BACK_TO_MAIN, 2, A.MAIN_AGAIN_SCREEN, A.FOCUSED_SCREEN, OPEN_QUESTION, "keys: enter"],
+      ["back down the list", BACK_TO_MAIN, 1, MAIN_FOCUSED_SCREEN, A.SHOWN_FOCUSED_SCREEN, BACK_TO_MAIN, "keys: up"],
+    ];
+    for (const [name, first, last, took, then, second, keys] of cases) {
+      const page = await runTo(last, first);
+      await page.leave();
+      page.atomic = took;
+      await page.open();
+      page.answering.sendKey("esc", "Esc");
+      page.atomic = then;
+      await settle();
+      page.clear();
+      second.tap(page);
+      await settle();
+      expect([name, page.sent()]).toEqual([name, [keys]]);
+    }
+  });
+
+  test("the phone drawing the helper's screen before the new run reads it doesn't lose that it is there", async () => {
+    const page = await runTo(1, HELPER_ROW);
+    await page.leave();
+    await page.open();
+    HELPER_ROW.tap(page);
+    await settle();
+    page.atomic = HELPER_ROW.done[0];
+    page.session.visible();
+    await settle();
+    expect(page.session.snapshot().output.text).toBe(HELPER_ROW.done[0]);
+    await page.wait(STEP_MS);
+    expect(page.sent()).toHaveLength(2);
+    expect(page.notices).toEqual([said(HELPER_ROW.done[1])]);
+  });
+
+  test("with the list closed since the arrows went, the same tap starts over", async () => {
+    const page = await runTo(1, BACK_TO_MAIN);
+    await page.leave();
+    page.atomic = A.SHOWN_WORKING_SCREEN;
+    await page.open();
+    page.clear();
+    page.answering.backToMain();
+    await settle();
+    expect(page.sent()).toEqual(["keys: down"]);
+    await finish(page, BACK_TO_MAIN, 1);
+  });
+
+  test("a key pressed by hand on the old screen doesn't make the old one go again", async () => {
+    const page = await runTo(1, OPEN_QUESTION);
+    await page.leave();
+    await page.open();
+    page.answering.sendKey("tab", "Tab");
+    await settle();
+    page.clear();
+    page.answering.openQuestion();
+    await settle();
+    await page.wait(STEP_MS * 3);
+    expect(page.sent()).toEqual([]);
+    await page.shows(A.QUESTION_SCREEN);
+    expect(page.sent()).toEqual([]);
+    expect(page.notices).toEqual([said("The question is on screen.")]);
+  });
+
+  test("an answer still goes at once while an old step key hasn't shown", async () => {
+    const page = await runTo(1, OPEN_QUESTION);
+    await page.leave();
+    await page.open();
+    page.clear();
+    page.atomic = page.live = Q.ASK_SCREEN;
+    page.answering.answerWith(2);
+    await settle();
+    expect(page.sent()).toEqual(["keys: down enter"]);
+    expect(page.notices).toEqual([said("Sent Blue")]);
+  });
 });
 
 describe("Show helpers", () => {

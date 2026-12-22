@@ -1,20 +1,33 @@
 import { answerTap, keysIfStillAsked } from "./agent-question.js";
 import { readScreen } from "./screen.js";
-import { showHelpersStep, stepToTask, stepTowards } from "./subagents.js";
+import { agentPanel, showHelpersStep, stepToTask, stepTowards, taskRows } from "./subagents.js";
 
 /**
  * @typedef {import("./screen.js").Screen} Screen
  * @typedef {import("./subagents.js").Progress} Progress
  * @typedef {import("./subagents.js").Step} Step
  * @typedef {ReturnType<typeof import("./session.js").createSession>} Session
+ * @typedef {(screen: Screen, progress: Progress) => Step} Next
+ * @typedef {{ route: import("./session.js").Route, aim: string, next: Next, progress: Progress }} LastStep a step key sent, and the run that sent it
  */
 
 const STEP_MS = 150;
 const MAX_STEPS = 16;
 
 /**
+ * @param {LastStep} last
+ * @param {Screen} screen
+ */
+function notShownYet({ next, progress }, screen) {
+  const step = next(screen, progress);
+  if ("wait" in step) return true;
+  // Several arrows can be drawn one at a time: a cursor short of its row is still on its way.
+  return progress.sent === "moves" && "refused" in step && Boolean(agentPanel(screen)?.focused || taskRows(screen));
+}
+
+/**
  * @param {{
- *   session: Pick<Session, "snapshot" | "sendKey" | "sendChosenKeys" | "sendChosenText">,
+ *   session: Pick<Session, "snapshot" | "subscribe" | "sendKey" | "sendChosenKeys" | "sendChosenText">,
  *   liveScreen: () => Screen | null,
  *   notify: (message: string, options?: { error?: boolean }) => void,
  *   timers: { setTimeout: (run: () => void, ms: number) => unknown },
@@ -24,6 +37,17 @@ export function createAnswering({ session, liveScreen, notify, timers }) {
   let answerInFlight = false;
   /** @type {import("./session.js").Route | null} */
   let bringing = null;
+  /** @type {Map<string | undefined, LastStep>} */
+  const lastSteps = new Map();
+
+  function forgetStepOnceDrawn() {
+    const { route, output } = session.snapshot();
+    const last = lastSteps.get(route.paneId);
+    if (!last || bringing === route || output.text === null) return;
+    const step = last.next(readScreen(output.text), last.progress);
+    if ("keys" in step || "done" in step) lastSteps.delete(route.paneId);
+  }
+  session.subscribe(forgetStepOnceDrawn);
 
   /** @param {number} number */
   async function answerWith(number) {
@@ -47,14 +71,18 @@ export function createAnswering({ session, liveScreen, notify, timers }) {
   }
 
   /**
-   * @param {(screen: Screen, progress: Progress) => Step} next
+   * @param {Next} next
    * @param {string} label
    * @param {string} there what to say once it is on screen
+   * @param {string} [aim] what tells it from the other taps
    */
-  async function bringToScreen(next, label, there) {
+  async function bringToScreen(next, label, there, aim = label) {
     // Each opening is its own Route object, so coming back to the same agent is a new one.
     const { route } = session.snapshot();
     const left = () => session.snapshot().route !== route;
+    const forgetOwn = () => {
+      if (lastSteps.get(route.paneId)?.route === route) lastSteps.delete(route.paneId);
+    };
     if (bringing === route) return;
     bringing = route;
     /** @type {Progress} */
@@ -65,10 +93,20 @@ export function createAnswering({ session, liveScreen, notify, timers }) {
         const chosen = { step: null };
         const sent = await session.sendChosenKeys((text) => {
           if (left()) return null;
-          const step = next(readScreen(text), progress);
+          const screen = readScreen(text);
+          const last = lastSteps.get(route.paneId);
+          if (last && last.route !== route) {
+            if (notShownYet(last, screen)) return null;
+            lastSteps.delete(route.paneId);
+            if (last.aim === aim && last.progress.sent === "enter") progress = last.progress;
+          }
+          const step = next(screen, progress);
           chosen.step = step;
-          return "keys" in step ? step.keys : null;
+          if (!("keys" in step)) return null;
+          lastSteps.set(route.paneId, { route, aim, next, progress: step.then });
+          return step.keys;
         });
+        if (sent.status === "refused" && chosen.step) forgetOwn();
         if (left() || sent.status === "ignored") return;
         if (sent.error) {
           notify(`${label} stopped. ${sent.error.message}`, { error: true });
@@ -87,9 +125,11 @@ export function createAnswering({ session, liveScreen, notify, timers }) {
         await new Promise((resolve) => timers.setTimeout(() => resolve(undefined), STEP_MS));
         if (left()) return;
       }
+      lastSteps.delete(route.paneId);
       notify(`${label} didn't finish. Check the screen and try again.`, { error: true });
     } finally {
       if (bringing === route) bringing = null;
+      if (!left()) forgetOwn();
     }
   }
 
@@ -113,7 +153,7 @@ export function createAnswering({ session, liveScreen, notify, timers }) {
     openQuestion: () => bringToScreen((screen, progress) => stepTowards(screen, "waiting", progress), "Open the question", "The question is on screen."),
 
     /** @param {{ name: string, row: number }} target */
-    openHelper: (target) => bringToScreen((screen, progress) => stepToTask(screen, target, progress), `Opening ${target.name}`, `${target.name} is on screen. Send it a message to carry on.`),
+    openHelper: (target) => bringToScreen((screen, progress) => stepToTask(screen, target, progress), `Opening ${target.name}`, `${target.name} is on screen. Send it a message to carry on.`, `${target.row} ${target.name}`),
 
     async showHelpers() {
       /** @type {{ step: ReturnType<typeof showHelpersStep> | null }} */

@@ -355,6 +355,12 @@ async function openPage() {
   const flush = async () => {
     for (let turn = 0; turn < 4; turn++) await settle();
   };
+  const letRunsGiveUp = async () => {
+    for (let step = 0; step < 16; step++) {
+      clock.advance(150);
+      await flush();
+    }
+  };
   const find = (selector: string) => {
     const found = doc.root.querySelectorAll(selector).find((element) => element.shown);
     if (!found) throw new Error(`Nothing shown matches ${selector}`);
@@ -415,6 +421,7 @@ async function openPage() {
       focus: doc.activeElement?.isConnected ? `${doc.activeElement.localName}#${doc.activeElement.id}.${doc.activeElement.getAttribute("class")}` : null,
     }),
     async reset(hash = terminalHref(START)) {
+      await letRunsGiveUp();
       go(hash === HOME ? ALL : HOME);
       go(hash);
       await flush();

@@ -2,6 +2,12 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.0.4] - 2026-12-22
+
+### Fixed
+
+- If you leave an agent while "Back to main", opening a question or opening a subagent is still running, then come back and tap one of them again, hermux no longer presses the same key twice. It waits until the agent's screen shows the first press worked. Before, a second Enter could have chosen the highlighted answer to a question.
+
 ## [1.0.3] - 2026-12-22
 
 ### Fixed
