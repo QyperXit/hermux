@@ -43,13 +43,6 @@ describe("a paused helper after `atomic -c` on Atomic 0.10.26", () => {
 });
 
 describe("a panel in the prompt box's place on Atomic 0.10.26", () => {
-  test("/usage, /model, /settings and /resume cover the prompt", () => {
-    for (const screen of [A.USAGE_SCREEN, A.MODEL_SCREEN, A.SETTINGS_SCREEN, A.RESUME_SCREEN]) {
-      expect(promptState(readScreen(screen))).toBeNull();
-      expect(promptCovered(readScreen(screen))).toBe(true);
-    }
-  });
-
   test("the Latest line stays the agent's words, not the panel", () => {
     expect(latestLine(A.USAGE_SCREEN)).toBe("The scribe finished, but it returned only 3 numbered paragraphs, not 60, and it is far short of 6000 words. I haven't re-run it.");
   });
@@ -89,9 +82,10 @@ describe("no prompt on screen: the message box hides and says why", () => {
     draw("done", A.USAGE_SCREEN);
     expect([shown(".composer"), shown(".prompt-note"), shown(".blocked-note")]).toEqual([false, true, false]);
     expect(root.querySelector(".prompt-note")!.textContent).toBe(LINE);
-    for (const screen of [A.MODEL_SCREEN, A.SETTINGS_SCREEN, A.RESUME_SCREEN]) {
+    for (const screen of [A.USAGE_SCREEN, A.MODEL_SCREEN, A.SETTINGS_SCREEN, A.RESUME_SCREEN]) {
       draw("done", screen);
       expect([shown(".composer"), shown(".prompt-note")]).toEqual([false, true]);
+      expect(promptState(readScreen(screen))).toBeNull();
     }
     draw("done", A.USAGE_CLOSED_SCREEN);
     expect([shown(".composer"), shown(".prompt-note")]).toEqual([true, false]);

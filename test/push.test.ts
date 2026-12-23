@@ -1,5 +1,7 @@
+import { createECDH } from "node:crypto";
 import { afterAll, describe, expect, test } from "bun:test";
-import { createPush, type Payload } from "../server/push";
+import { createPush, webPushSend, type Payload, type Send } from "../server/push";
+import type { PushStore, Subscription } from "../server/push-store";
 import { makePush, removePushFolders, subscription } from "./support/push";
 
 afterAll(removePushFolders);
@@ -101,32 +103,36 @@ describe("logs", () => {
     fake.answer(B.endpoint, "network", "network");
     await push.broadcast(payload);
     expect(logs).toHaveLength(2);
-    const secrets = [A.endpoint, B.endpoint, A.keys.auth, B.keys.auth, A.keys.p256dh, store.vapid().privateKey, store.vapid().publicKey, "ECONNREFUSED"];
+    const secrets = [A.endpoint, B.endpoint, A.keys.auth, B.keys.auth, A.keys.p256dh, store.vapid().privateKey, store.vapid().publicKey, "connect ECONNREFUSED"];
     for (const secret of secrets) expect(logs.join("\n")).not.toContain(secret);
   });
-});
 
-describe("sendTo", () => {
-  test("sends to that one saved subscription and no other", async () => {
-    const { push, fake } = makePush({ saved: [A, B] });
-    expect(await push.sendTo(B.endpoint, payload)).toBe("sent");
-    expect(fake.sent).toEqual([{ endpoint: B.endpoint, payload }]);
-  });
-
-  test("answers null for an endpoint that isn't saved, and sends nothing", async () => {
-    const { push, fake } = makePush({ saved: [A] });
-    expect(await push.sendTo("https://push.example.com/send/unknown", payload)).toBeNull();
-    expect(fake.attempts).toEqual([]);
-  });
-
-  test("answers gone and removes it on 410, failed on another failure", async () => {
-    const { push, fake, store } = makePush({ saved: [A, B] });
-    fake.answer(A.endpoint, 410);
-    fake.answer(B.endpoint, 400);
-    expect(await push.sendTo(A.endpoint, payload)).toBe("gone");
-    expect(await push.sendTo(B.endpoint, payload)).toBe("failed");
-    expect(store.subscriptions()).toEqual([B]);
-  });
+  const phone = createECDH("prime256v1");
+  phone.generateKeys();
+  // Nothing listens on port 1, so web-push's own failures come without leaving the laptop.
+  const real = { endpoint: "https://127.0.0.1:1/send/secret-phone", keys: { p256dh: phone.getPublicKey("base64url"), auth: "A".repeat(22) } };
+  const throwing = (error: unknown): Send => async () => {
+    throw error;
+  };
+  for (const [reason, saved, sender] of [
+    ["ECONNREFUSED", real, (store) => webPushSend(store)],
+    ["AGENTS_PUSH_SUBJECT isn't a mailto: or https: address", real, (store) => webPushSend(store, "secret-me@example.com")],
+    ["AGENTS_PUSH_SUBJECT isn't a mailto: or https: address", real, (store) => webPushSend(store, "http://secret-me.example.com")],
+    ["the server's push keys are damaged", real, (store) => webPushSend({ ...store, vapid: () => ({ publicKey: "secret-public", privateKey: "secret-private" }) })],
+    ["the phone's saved keys are damaged", A, (store) => webPushSend(store)],
+    ["the phone's saved keys are damaged", { ...real, keys: { ...real.keys, auth: "secret" } }, (store) => webPushSend(store)],
+    ["no answer in time", A, () => throwing(new Error("Socket timeout"))],
+    ["an unexpected TypeError", A, () => throwing(new TypeError(`fetch failed for ${A.endpoint}`))],
+    ["an unexpected Error", A, () => throwing(Object.assign(new Error("failed"), { code: A.endpoint }))],
+    ["an unexpected error", A, () => throwing(A.endpoint)],
+  ] as [string, Subscription, (store: PushStore) => Send][]) {
+    test(`with no answer from the push service, say why, naming nothing secret: ${reason}`, async () => {
+      const { store } = makePush({ saved: [saved] });
+      const logs: string[] = [];
+      await createPush({ store, send: sender(store), retryMs: 0, log: (message) => void logs.push(message) }).broadcast(payload);
+      expect(logs).toEqual([`Push: a notification couldn't be sent (${reason}).`]);
+    });
+  }
 });
 
 describe("keys", () => {

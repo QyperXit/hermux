@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, setSystemTime, test } from "bun:test";
 import { memoryStorage } from "../web/home.js";
 import { terminalHref } from "../web/routes.js";
 import { createPressGuard } from "../web/stale-press.js";
@@ -6,7 +6,7 @@ import * as A from "./support/atomic-0100";
 import { declarations } from "./support/css";
 import { FakeSource } from "./support/event-source";
 import { fakeClock } from "./support/fake-clock";
-import { FakeDocument, FakeElement, FakeEvent, settle, type FakeEventInit } from "./support/fake-dom";
+import { FakeDocument, FakeElement, FakeEvent, type FakeEventInit } from "./support/fake-dom";
 import { FOOTER } from "./support/screens";
 
 type PageEventInit = Omit<FakeEventInit, "pointerId"> & { pointerId?: number | null; pointerType?: string };
@@ -254,14 +254,15 @@ const OUTPUTS: Record<string, string> = {
   [SHOWN]: A.SHOWN_WORKING_SCREEN,
 };
 
-const globalNames = ["document", "window", "navigator", "location", "history", "localStorage", "EventSource", "fetch", "setInterval", "requestAnimationFrame", "Element", "HTMLElement", "HTMLMetaElement", "CSS"] as const;
+const globalNames = ["document", "window", "navigator", "location", "history", "localStorage", "EventSource", "fetch", "setInterval", "requestAnimationFrame", "Element", "HTMLElement", "HTMLMetaElement", "CSS", "Notification", "PushManager"] as const;
 
 // The whole page: web/app.js run on the fake DOM, with a laptop that answers at once.
 async function openPage() {
   const saved = globalNames.map((name) => [name, Object.getOwnPropertyDescriptor(globalThis, name)] as const);
   const doc = new FakeDocument("body");
   const index = await Bun.file(`${import.meta.dir}/../web/index.html`).text();
-  doc.root.innerHTML = index.slice(index.indexOf("<main"), index.indexOf("<noscript"));
+  const metas = [...index.matchAll(/<meta name="(?:theme-color|color-scheme)"[^>]*>/g)].join("");
+  doc.root.innerHTML = metas + index.slice(index.indexOf("<main"), index.indexOf("<noscript"));
   const window = fakeWindow();
   const documentEvents = fakeWindow();
   const visualViewport = Object.assign(fakeWindow(), { height: 915, scale: 1 });
@@ -271,6 +272,8 @@ async function openPage() {
   const refusals = new Map<string, string>();
   const statuses: Record<string, string> = {};
   const intervals: (() => void)[] = [];
+  const motion = { reduced: true };
+  const permission = { permission: "default", requestPermission: async () => (permission.permission = "denied") };
   const sources: FakeSource[] = [];
 
   const entries: { hash: string; state: unknown }[] = [{ hash: terminalHref(START), state: null }];
@@ -316,8 +319,8 @@ async function openPage() {
       addEventListener: documentEvents.addEventListener,
       removeEventListener: documentEvents.removeEventListener,
     }),
-    window: Object.assign(window, { visualViewport, innerWidth: 412, setTimeout: clock.timers.setTimeout, clearTimeout: clock.timers.clearTimeout, requestAnimationFrame: clock.timers.requestAnimationFrame, matchMedia: () => ({ matches: true }), scrollTo: () => {} }),
-    navigator: { clipboard: { writeText: async (text: string) => void did.push(`copied ${text}`) } },
+    window: Object.assign(window, { visualViewport, innerWidth: 412, setTimeout: clock.timers.setTimeout, clearTimeout: clock.timers.clearTimeout, requestAnimationFrame: clock.timers.requestAnimationFrame, matchMedia: () => ({ matches: motion.reduced }), scrollY: 0, scrollTo: (_: number, top: number) => void Object.assign(window, { scrollY: top }) }),
+    navigator: { serviceWorker: { getRegistration: async () => undefined, register: async () => {} }, clipboard: { writeText: async (text: string) => void did.push(`copied ${text}`) } },
     location: {
       search: "",
       get hash() {
@@ -351,15 +354,28 @@ async function openPage() {
     requestAnimationFrame: clock.timers.requestAnimationFrame,
     Element: FakeElement,
     HTMLElement: FakeElement,
-    HTMLMetaElement: class {},
+    HTMLMetaElement: FakeElement,
     CSS: { escape: (text: string) => text },
+    Notification: permission,
+    PushManager: class {},
   };
   for (const name of globalNames) Object.defineProperty(globalThis, name, { value: stubs[name], configurable: true, writable: true });
-  Object.assign(FakeElement.prototype, { getBoundingClientRect: () => ({ bottom: 0 }) });
+  // The only places told here are a list's rows, 48px each, and that of an agent
+  // that needs you, the first 400px of the page.
+  Object.assign(FakeElement.prototype, {
+    getBoundingClientRect(this: FakeElement) {
+      const top = -(window as unknown as Window).scrollY;
+      if (this.hasAttribute("data-asks")) return { top, bottom: top + 400 };
+      const at = this.hasAttribute("data-move") ? doc.root.querySelectorAll("[data-move]").indexOf(this) * 48 : 0;
+      return { top: at, bottom: at };
+    },
+    getAnimations: () => [],
+  });
   await import("../web/app.js");
 
   const flush = async () => {
-    for (let turn = 0; turn < 4; turn++) await settle();
+    // Not settle(): its setTimeout(0) waits a whole millisecond, thousands of times over.
+    for (let turn = 0; turn < 4; turn++) await new Promise<void>((resolve) => setImmediate(resolve));
   };
   const letRunsGiveUp = async () => {
     for (let step = 0; step < 16; step++) {
@@ -390,12 +406,25 @@ async function openPage() {
     clock,
     did,
     refusals,
+    motion,
+    permission,
     find,
     flush,
     go,
     back,
     down,
     lift,
+    fire: (type: string, init?: PageEventInit) => void window.fire(type, init),
+    async becomes(visibilityState: "hidden" | "visible") {
+      Object.assign(doc, { visibilityState });
+      documentEvents.fire("visibilitychange");
+      await flush();
+    },
+    async pass(ms: number) {
+      setSystemTime(new Date(Date.now() + ms));
+      clock.advance(ms);
+      await flush();
+    },
     click,
     longPress: (target: FakeElement, pointerId = 2) => window.fire("contextmenu", { ...TOUCH_LONG_PRESS, pointerId }, target),
     rightClick(target: FakeElement) {
@@ -441,6 +470,8 @@ async function openPage() {
       focus: doc.activeElement?.isConnected ? `${doc.activeElement.localName}#${doc.activeElement.id}.${doc.activeElement.getAttribute("class")}` : null,
     }),
     async reset(hash = terminalHref(START)) {
+      window.fire("pointercancel", { pointerId: 1 });
+      window.fire("pointercancel", { pointerId: 2 });
       await letRunsGiveUp();
       go(hash === HOME ? ALL : HOME);
       go(hash);
@@ -453,7 +484,7 @@ async function openPage() {
       storage.setItem("agents.keys", "");
     },
     restore() {
-      Reflect.deleteProperty(FakeElement.prototype, "getBoundingClientRect");
+      for (const name of ["getBoundingClientRect", "getAnimations", "animate"]) Reflect.deleteProperty(FakeElement.prototype, name);
       for (const [name, descriptor] of saved) {
         if (descriptor) Object.defineProperty(globalThis, name, descriptor);
         else Reflect.deleteProperty(globalThis, name);
@@ -488,7 +519,7 @@ const TARGETS: Target[] = [
   { name: "the back link on All", on: ALL, selector: ".back" },
 ];
 
-const PRESSED: Record<string, string> = { [terminalHref(START)]: '.key[data-key="enter"]', [HOME]: ".masthead-title", [ALL]: ".identity-folder" };
+const PRESSED: Record<string, string> = { [terminalHref(START)]: '.key[data-key="enter"]', [HOME]: ".list", [ALL]: ".bar-title" };
 
 const waysTo = (screen: string): { way: string; from: string; hops: string[] }[] => [
   { way: "from another Terminal", from: terminalHref(START), hops: [screen] },
@@ -573,7 +604,7 @@ describe("a press on one screen, lifted on another", () => {
   test("the keyboard's Menu key opens a key's menu on the new screen, and on later ones, after a right-click on the list or a Terminal", async () => {
     for (const from of [HOME, terminalHref(START)]) {
       await page.reset(from);
-      page.rightClick(page.find(from === HOME ? ".masthead-title" : ".output"));
+      page.rightClick(page.find(from === HOME ? ".list" : ".output"));
       for (const pane of [PATHS, SHOWN]) {
         await travel([terminalHref(pane)]);
         expect(page.state().layers).toEqual([]);
@@ -587,7 +618,7 @@ describe("a press on one screen, lifted on another", () => {
     for (const { from, init } of PRESSLESS) {
       for (const end of ["still down", "cancelled", "lifted"]) {
         await page.reset(HOME);
-        page.down(page.find(".masthead-title"), 1);
+        page.down(page.find(".list"), 1);
         await travel([terminalHref(PATHS)]);
         const enter = page.find('.key[data-key="enter"]');
         if (end === "cancelled") page.cancel(enter, 1);
@@ -626,15 +657,16 @@ describe("a press on one screen, lifted on another", () => {
   });
 
   describe("on a screen that stays open, the tap works as before", () => {
-    test("when the list is rebuilt under the finger", async () => {
+    test("when the list has news under the finger: it waits, and the row pressed opens", async () => {
       await page.reset(HOME);
       const row = () => page.find(`a[href="${terminalHref(PATHS)}"]`);
       const pressed = row();
       page.down(pressed);
       await page.refresh({ status: [PATHS, "working"] });
-      expect(row()).not.toBe(pressed);
+      expect(row()).toBe(pressed);
       page.lift(row());
       expect(page.state().hash).toBe(terminalHref(PATHS));
+      await page.refresh({ status: [PATHS, "idle"] });
     });
 
     test("when the key row is redrawn, the output changes and the status changes under the finger", async () => {
@@ -681,6 +713,181 @@ describe("a press on one screen, lifted on another", () => {
         expect(shown()).toEqual([layer]);
       }
     });
+  });
+});
+
+describe("an open list", () => {
+  afterEach(async () => {
+    window.scrollTo(0, 0);
+    await page.refresh({ status: [PATHS, "idle"] });
+    setSystemTime();
+  });
+  const row = () => page.find(`a[href="${terminalHref(PATHS)}"]`);
+  const shows = (word: string) => row().querySelector('[role="img"]')!.getAttribute("aria-label") === word;
+
+  test("keeps every row where it is while it is touched, pressed or scrolled, and a moment after, then shows the news", async () => {
+    const holds: { by: string; begin: () => void; end: () => void }[] = [
+      { by: "a touch", begin: () => page.fire("touchstart"), end: () => {} },
+      { by: "a scroll", begin: () => page.fire("scroll"), end: () => {} },
+      { by: "a mouse press", begin: () => page.down(page.find(".list"), 1), end: () => page.lift(page.find(".list"), 1) },
+      { by: "a press that turned into a scroll", begin: () => page.down(row()), end: () => page.cancel(row()) },
+      { by: "a press that opened a menu", begin: () => page.down(row()), end: () => void page.longPress(row()) },
+      { by: "a press lifted off its row, with no click", begin: () => page.down(row()), end: () => page.fire("pointerup", { pointerId: 2 }) },
+    ];
+    for (const list of [HOME, ALL]) {
+      for (const { by, begin, end } of holds) {
+        await page.reset(list);
+        await page.refresh({ status: [PATHS, "idle"] });
+        begin();
+        await page.refresh({ status: [PATHS, "working"] });
+        await page.pass(1000);
+        expect({ list, by, held: shows("Idle") }).toEqual({ list, by, held: true });
+        end();
+        await page.pass(300);
+        await page.pass(1300);
+        expect({ list, by, held: !shows("Working") }).toEqual({ list, by, held: false });
+      }
+    }
+  });
+
+  test("a press stops a row that is still gliding, so the row pressed opens; with no click, it glides on", async () => {
+    await page.reset(HOME);
+    const glides: { playState: string }[] = [];
+    const animate = () => {
+      const glide = { playState: "running", currentTime: 0, pause: () => void (glide.playState = "paused"), play: () => void (glide.playState = "running") };
+      glides.push(glide);
+      return glide;
+    };
+    Object.assign(FakeElement.prototype, { animate });
+    page.motion.reduced = false;
+    try {
+      await page.refresh({ status: [PATHS, "working"] });
+      const states = () => [...new Set(glides.map(({ playState }) => playState))];
+      expect(states()).toEqual(["running"]);
+      page.down(row());
+      expect(states()).toEqual(["paused"]);
+      page.cancel(row());
+      expect(states()).toEqual(["running"]);
+      for (const pointerId of [1, 2]) page.down(row(), pointerId);
+      page.cancel(row(), 1);
+      expect(states()).toEqual(["paused"]);
+    } finally {
+      page.motion.reduced = true;
+    }
+    page.lift(row());
+    expect(page.state().hash).toBe(terminalHref(PATHS));
+  });
+
+  test("stays put for as long as a press is down", async () => {
+    await page.reset(HOME);
+    page.down(row());
+    await page.refresh({ status: [PATHS, "working"] });
+    for (let waited = 0; waited < 5; waited++) await page.pass(1500);
+    expect(shows("Idle")).toBe(true);
+    page.lift(row());
+    expect(page.state().hash).toBe(terminalHref(PATHS));
+  });
+
+  test("a press whose end never comes holds it only until the page is hidden, shown again or another screen opens, and its lift then opens nothing", async () => {
+    const away: { by: string; leave: () => Promise<void> }[] = [
+      { by: "hidden", leave: () => page.becomes("hidden") },
+      { by: "shown again", leave: () => page.becomes("visible") },
+      { by: "another screen", leave: async () => (page.go(terminalHref(START)), page.back(), await page.flush()) },
+    ];
+    for (const list of [HOME, ALL]) {
+      for (const { by, leave } of away) {
+        await page.reset(list);
+        page.down(row());
+        await page.refresh({ status: [PATHS, "working"] });
+        expect({ list, by, held: shows("Idle") }).toEqual({ list, by, held: true });
+        await leave();
+        expect({ list, by, held: !shows("Working") }).toEqual({ list, by, held: false });
+        if (by === "hidden") await page.becomes("visible");
+        await page.refresh({ status: [PATHS, "idle"] });
+        expect({ list, by, held: !shows("Idle") }).toEqual({ list, by, held: false });
+        page.lift(row());
+        expect({ list, by, hash: page.state().hash }).toEqual({ list, by, hash: list });
+        page.tap(row());
+        expect(page.state().hash).toBe(terminalHref(PATHS));
+      }
+    }
+  });
+
+  test("the bell's own news waits for the hold too", async () => {
+    await page.reset(HOME);
+    const bell = () => page.find(".bell-key").getAttribute("aria-label");
+    const before = bell();
+    page.tap(page.find(".bell-key"));
+    page.down(row());
+    await page.refresh({ status: [PATHS, "working"] });
+    page.click(page.find('[data-action="enable"]'), { pointerId: -1, detail: 0 });
+    await page.flush();
+    expect(page.find(".notify-line").textContent).toStartWith("Your browser didn't allow");
+    expect([bell(), shows("Idle")]).toEqual([before, true]);
+    page.cancel(row());
+    await page.pass(1300);
+    expect([bell() === before, shows("Working")]).toEqual([false, true]);
+    page.permission.permission = "default";
+    await page.becomes("visible");
+    expect(bell()).toBe(before);
+  });
+
+  test("is not drawn again by a refresh that changes nothing on it", async () => {
+    for (const list of [HOME, ALL]) {
+      await page.reset(list);
+      const before = row();
+      await page.refresh({});
+      expect(row()).toBe(before);
+      await page.refresh({ status: [PATHS, "working"] });
+      expect(row()).not.toBe(before);
+      await page.refresh({ status: [PATHS, "idle"] });
+    }
+  });
+
+  test("the status bar takes the ground of the agent that needs you while it is behind it, whatever the theme, and the page's otherwise", async () => {
+    const metas = () => page.doc.root.querySelectorAll('meta[name="theme-color"]');
+    const shown = () => metas().map(({ content }) => content);
+    const colours = (light: string, dark: string) => metas().map(({ dataset }, i) => dataset[i ? dark : light]!);
+    const [body, asking] = [colours("light", "dark"), colours("lightAsking", "darkAsking")];
+    await page.reset(HOME);
+    for (let taps = 0; taps < 3; taps++) page.tap(page.find(".theme-key"));
+    await page.pass(1300);
+    expect(shown()).toEqual(body);
+    await page.refresh({ status: [PATHS, "blocked"] });
+    expect(shown()).toEqual(asking);
+    window.scrollTo(0, 500);
+    page.fire("scroll");
+    expect(shown()).toEqual(body);
+    window.scrollTo(0, 0);
+    page.fire("scroll");
+    expect(shown()).toEqual(asking);
+    page.tap(page.find(".theme-key"));
+    expect(shown()).toEqual([asking[0], asking[0]]);
+    for (let taps = 0; taps < 2; taps++) page.tap(page.find(".theme-key"));
+    expect(shown()).toEqual(asking);
+    page.go(terminalHref(START));
+    expect(shown()).toEqual(body);
+    page.go(HOME);
+    expect(shown()).toEqual(asking);
+  });
+});
+
+describe("coming back to a list", () => {
+  test("from a Terminal, it is where it was left, with that Terminal's row in focus; opened afresh, a list starts at its top", async () => {
+    for (const list of [HOME, ALL]) {
+      await page.reset(list);
+      const top = () => (window as Window).scrollY;
+      window.scrollTo(0, 300);
+      page.tap(page.find(`a[href="${terminalHref(PATHS)}"]`));
+      await page.flush();
+      expect(page.state().hash).toBe(terminalHref(PATHS));
+      page.back();
+      await page.flush();
+      expect({ list, top: top(), focus: page.doc.activeElement?.getAttribute("href") }).toEqual({ list, top: 300, focus: terminalHref(PATHS) });
+      if (list === ALL) continue;
+      page.go(ALL);
+      expect(top()).toBe(0);
+    }
   });
 });
 

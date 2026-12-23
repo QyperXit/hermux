@@ -1,17 +1,13 @@
 import { expect, test } from "bun:test";
-import { allRowHtml, homeBodyHtml, shellRowHtml } from "../web/rows.js";
 import {
-  allCountLine,
   closesOnSwipe,
   hasSwitcher,
   kindLine,
-  lineErrorHtml,
   lineErrorText,
   retryingText,
   sendTarget,
   sheetRowsHtml,
   sheetTitle,
-  shellTerminals,
   switcherRows,
   terminalName,
   terminalOfAgent,
@@ -112,18 +108,8 @@ test("the sheet's rows are escaped: a tab name or last line with markup is text,
   expect(html).toContain('href="#/agent/wF%3ApM"');
 });
 
-test("home, All and shell rows and the sheet's rows show the terminal's name, never its pane ID; the pane ID is only a title", () => {
-  const row = { pane_id: "w8:p3", agent: "atomic", agent_status: "blocked", cwd: "/home/you/projects/hermux", terminal_title_stripped: "atomic - hermux", tab: { id: "w8:t3", label: "2", number: 3 } };
-  const named = { ...row, pane_id: "w8:p4", agent_status: "idle", tab: { id: "w8:t4", label: "notes", number: 4 } };
-  const session = { ...row, pane_id: "w8:p5", agent_status: "working", terminal_title_stripped: "atomic - fix the build - hermux", tab: { id: "w8:t5", label: "notes", number: 5 } };
-  const { tab, ...untabbed } = { ...row, pane_id: "w8:p6" };
-  const tags = (html: string) => [...html.matchAll(/<small class="row-tag"([^>]*)>([^<]*)<\/small>/g)].map((match) => [match[2], match[1]]);
+test("the sheet's rows show the terminal's name, never its pane ID; the pane ID is only a title", () => {
   const visible = (html: string) => html.replace(/<[^>]*>/g, "");
-  const home = homeBodyHtml({ blocked: [row], finished: [], activity: [{ agent: session, older: false }, { agent: named, older: true }], working: [session], olderCount: 0 });
-  expect(tags(home)).toEqual([["tab 2", ' title="w8:p3"'], ["fix the build", ' title="w8:p5"'], ["notes", ' title="w8:p4"']]);
-  expect(visible(home)).not.toMatch(/w8:p/);
-  const all = [allRowHtml(named), allRowHtml(untabbed), shellRowHtml(terminal("wF:pM", "shell", { tab: { id: "t", label: "term", number: 20 } })), shellRowHtml(terminal("wF:pN", "shell"))].join("");
-  expect(tags(all)).toEqual([["notes", ' title="w8:p4"'], ["w8:p6", ' title="w8:p6"'], ["term", ' title="wF:pM"'], ["tab 1", ' title="wF:pN"']]);
   const sheet = sheetRowsHtml(switcherRows([terminal("wF:p1", "atomic", { tab: { id: "t", label: "2", number: 3 } }), terminal("wF:pM", "shell", { tab: { id: "t", label: "term", number: 20 } })], "wF:p1"), (paneId: string) => `#/agent/${paneId}`);
   expect([...sheet.matchAll(/<span class="pane-name"([^>]*)>([^<]*)<\/span>/g)].map((match) => [match[2], match[1]])).toEqual([["tab 2", ' title="wF:p1"'], ["term", ' title="wF:pM"']]);
   expect(visible(sheet)).not.toMatch(/wF:p/);
@@ -136,10 +122,7 @@ test("a row whose latest line couldn't be read says why in the line's place, esc
     "Couldn't read its latest line. The server couldn't run herdr on the laptop.",
   );
   expect(lineErrorText(terminal("wF:pN", "shell", { latest_line: null }))).toBe("");
-  expect(lineErrorHtml(terminal("wF:pN", "shell", { latest_line: null }))).toBe("");
   const escaped = "Couldn&#39;t read its latest line. herdr said: herdr &lt;b&gt;down&lt;/b&gt; &amp; &quot;out&quot; (server_unreachable).";
-  // The All and home rows (lineErrorHtml) and the sheet's rows say it the same way.
-  expect(lineErrorHtml(failing)).toBe(`<span class="row-meta">${escaped}</span>`);
   const html = sheetRowsHtml(switcherRows([failing], "wF:p1"), (paneId: string) => `#/agent/${paneId}`);
   expect(html).toContain(`<span class="row-meta">${escaped}</span>`);
   expect(html).not.toContain("<b>");
@@ -168,13 +151,6 @@ test("a swipe down closes the sheet after 72px, or after a short quick flick, an
   expect(closesOnSwipe({ dy: 30, ms: 200 })).toBe(false);
   expect(closesOnSwipe({ dy: 10, ms: 5 })).toBe(false);
   expect(closesOnSwipe({ dy: -80, ms: 100 })).toBe(false);
-});
-
-test("the All list gets the shells after the agents, with a count that says both", () => {
-  const panes = [terminal("wF:p1", "atomic"), terminal("wF:pM", "shell"), terminal("w9:pA", "shell"), terminal("w9:pD", "pi")];
-  expect(shellTerminals(panes).map((pane) => pane.pane_id)).toEqual(["wF:pM", "w9:pA"]);
-  expect(allCountLine(18, 17)).toBe("18 agents · 17 shells · newest first");
-  expect(allCountLine(1, 1)).toBe("1 agent · 1 shell · newest first");
 });
 
 test("an agent from the agent list stands in for its terminal until the terminal list answers", () => {

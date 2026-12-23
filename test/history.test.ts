@@ -608,6 +608,31 @@ describe.concurrent("Atomic 0.10.26: a fork shares its parent's history", () => 
     expect((await everyPage(get, 3)).seqs).toEqual([5, 6, 8, 9, 11, 12, 14, 15, 17]);
   });
 
+  test.serial("a fork table that can't be read fails the read instead of showing the fork without its parent's messages, and the next read tries again", async () => {
+    const TABLE = "| Bollard | Colour |\n|---|---|\n| North | Green |";
+    const store = makeStore([{ ...QUAY_PARENT, entries: [...QUAY_PARENT.entries.slice(0, 18), assistant(text(TABLE))] }, QUAY_FORK], { segments: QUAY_SEGMENTS });
+    const { get } = setup({ store, screens: { [PANE]: FORK_LONG_TEXT }, ...quay });
+    const rename = (from: string, to: string) => {
+      const db = new Database(store);
+      db.run(`ALTER TABLE session_fork_segments RENAME COLUMN ${from} TO ${to}`);
+      db.close();
+    };
+    const tables = historyPath(PANE, `?${new URLSearchParams([["row", "North Green"]])}`);
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      rename("base_seq", "moved");
+      for (const path of [historyPath(PANE), tables]) {
+        const { status, body } = await get(path);
+        expect([path, status, body.error?.code]).toEqual([path, 500, "server_error"]);
+      }
+      rename("moved", "base_seq");
+      expect((await everyPage(get, 30)).seqs.slice(0, 2)).toEqual([5, 6]);
+      expect((await get(tables)).body.tables).toHaveLength(1);
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
   test("saved table cells are read through the fork's segments too", async () => {
     const TABLE = "| Bollard | Colour |\n|---|---|\n| North | Green |\n| South | Red |";
     const parent = { ...QUAY_PARENT, cwd: "/home/you/elsewhere", entries: [...QUAY_PARENT.entries.slice(0, 17), { type: "message", message: { role: "assistant", content: [{ type: "text", text: `Here.\n\n${TABLE}` }] } }, ...QUAY_PARENT.entries.slice(18)] };

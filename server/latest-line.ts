@@ -118,11 +118,13 @@ function lineOf({ rows, chromeStart, question, atomic0990 }: Screen, waiting: Wa
 // it works, as it does while a helper or background command still runs),
 // the helpers it shows paused with nothing else at work (its agent is
 // paused while herdr says it works), and whether it may hide a paused
-// helper that only Atomic's saved session can confirm.
-export function readLook(text: string): { line: string | null; waiting: boolean; paused: Paused | null; unlisted: boolean } {
+// helper that only Atomic's saved session can confirm. `question` is what is
+// asked, without the header or the subagent's name the Latest line adds.
+export function readLook(text: string): { line: string | null; question: string | null; waiting: boolean; paused: Paused | null; unlisted: boolean } {
   const screen = readScreen(text);
   const waiting = waitingSubagent(screen);
-  return { line: lineOf(screen, waiting), waiting: waiting !== null || screen.question !== null, paused: waiting ? null : pausedHelpers(screen), unlisted: !waiting && mayHidePaused(screen) };
+  const question = (screen.question ? screen.question.text[screen.question.prompt] : waiting?.question) ?? null;
+  return { line: lineOf(screen, waiting), question, waiting: waiting !== null || screen.question !== null, paused: waiting ? null : pausedHelpers(screen), unlisted: !waiting && mayHidePaused(screen) };
 }
 
 export function shellLatestLine(text: string): string | null {

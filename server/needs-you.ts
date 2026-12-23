@@ -6,7 +6,7 @@
 // subagent turns the agent's status to blocked in the events, for the page
 // and for notifications, and paused helpers to paused, until that changes.
 import type { ChangedTerminal, LiveEvent, LiveEvents } from "./events";
-import { HerdrError } from "./herdr";
+import { createFailureLog } from "./herdr";
 import { shownStatus, type createRoster } from "./roster";
 
 const LOOK_MS = 5_000;
@@ -23,6 +23,7 @@ export function createNeedsYou({
   const listeners = new Set<(event: LiveEvent) => void>();
   const herdrStatus = new Map<string, string>();
   const turned = new Map<string, "blocked" | "paused">();
+  const herdrLog = createFailureLog("Needs you: herdr failed, so a waiting or paused subagent may not show; still trying");
   let seeded = false;
   let looking = false;
   let timer: ReturnType<typeof setInterval> | undefined;
@@ -53,6 +54,7 @@ export function createNeedsYou({
     looking = true;
     try {
       const agents = await roster.lookForWaiting();
+      herdrLog.worked();
       const seeding = !seeded;
       seeded = true;
       const listed = new Set(agents.map((agent) => agent.pane_id));
@@ -69,7 +71,7 @@ export function createNeedsYou({
       for (const paneId of [...turned.keys()]) if (!listed.has(paneId)) turned.delete(paneId);
       if (changed.length && !seeding) emit({ type: "change", changed, refetch: true });
     } catch (error) {
-      if (!(error instanceof HerdrError)) console.error(error);
+      herdrLog.failed(error);
     } finally {
       looking = false;
     }

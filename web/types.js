@@ -8,7 +8,7 @@
 
 /**
  * An agent as `GET /api/agents` lists it: herdr's fields, plus the server's
- * `since` and the latest line it read.
+ * `since` and the latest line and question it read.
  * @typedef {object} Agent
  * @property {string} pane_id
  * @property {string} agent_status
@@ -21,6 +21,7 @@
  * @property {number} [completion_seq]
  * @property {number} [since]
  * @property {string | null} [latest_line]
+ * @property {string} [question]
  * @property {LineError} [latest_line_error]
  */
 
@@ -45,7 +46,7 @@
 /**
  * @typedef {object} Client
  * @property {boolean} isSample
- * @property {(linePanes?: string[]) => Promise<Agent[]>} listAgents
+ * @property {() => Promise<Agent[]>} listAgents
  * @property {() => Promise<Terminal[]>} listTerminals
  * @property {(workspaceId: string) => Promise<{ workspace: { id: string, label: string | null }, terminals: Terminal[] }>} listWorkspaceTerminals
  * @property {(paneId: string) => Promise<string>} readOutput

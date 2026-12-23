@@ -77,15 +77,13 @@ afterAll(() => {
 });
 
 describe("reads", () => {
-  test("listAgents gets the agent list, naming the panes whose lines it wants", async () => {
-    const agents = await createHttpClient().listAgents([ATOMIC, SHELL_PANE]);
+  test("listAgents gets the agent list", async () => {
+    const agents = await createHttpClient().listAgents();
     expect(agents.map((agent) => [agent.pane_id, agent.latest_line])).toEqual([
       [ATOMIC, LAST],
       [PI, "Running the tests"],
     ]);
-    expect(sent).toEqual([{ method: "GET", path: `api/agents?lines=${encodeURIComponent(`${ATOMIC},${SHELL_PANE}`)}`, type: null, body: undefined }]);
-    expect(await createHttpClient().listAgents()).toHaveLength(2);
-    expect(sent[1].path).toBe("api/agents");
+    expect(sent).toEqual([{ method: "GET", path: "api/agents", type: null, body: undefined }]);
   });
 
   test("listTerminals and listWorkspaceTerminals get every pane, agents and shells", async () => {

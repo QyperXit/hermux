@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { latestLine } from "../server/latest-line";
+import { latestLine, readLook } from "../server/latest-line";
 import { plainText } from "../web/screen.js";
 import * as Q from "./support/atomic-0990-question";
 import {
@@ -275,10 +275,11 @@ describe("a blocked Atomic 0.9.90's latest line is its question", () => {
     [Q.NOTES_SCREEN, "Layout: Which door layout?"],
     [Q.TRUST_SCREEN, "Trust project folder?"],
   ];
-  test("never the ticking ∀ Questions row, a key hint or a row of Atomic's logo", () => {
+  test("never the ticking ∀ Questions row, a key hint or a row of Atomic's logo; the question alone, without its header, is read beside it", () => {
     for (const [screen, line] of cases) {
       expect(latestLine(screen)).toBe(line);
       expect(latestLine(plainText(screen))).toBe(line);
+      expect(readLook(screen).question).toBe(line.replace(/^\w+: /, ""));
     }
   });
 

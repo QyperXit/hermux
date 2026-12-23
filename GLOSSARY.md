@@ -39,7 +39,7 @@ The place where Earlier messages meet the Live screen, with no message repeated 
 _Avoid_: seam (that word is reserved for the architecture meaning)
 
 **Latest line**:
-The last line an Agent or Shell wrote, shown in lists, without Atomic's own screen furniture.
+The last line an Agent or Shell wrote, without Atomic's own screen furniture. The switcher and notifications show it; Home does only when an Agent that needs you has no question hermux can read.
 _Avoid_: last output, preview
 
 **Picture viewer**:
@@ -55,7 +55,7 @@ A helper agent an Agent on Atomic 0.10 starts. Atomic lists its subagents in its
 _Avoid_: workflow, child, worker (that is one subagent's name)
 
 **Paused**:
-An Agent on Atomic 0.10 whose only unfinished Subagents are ones you paused (Esc on a shown Subagent), and any queued behind them (Atomic 0.11), and whose own turn is over, as it is too when `atomic -c` restores a Session with a Subagent paused. herdr still calls it working; hermux reads it from main's screen, or when Atomic lists the helper nowhere, from its saved session, and shows "‖ Paused" in Activity, quietly: no lamp, no Inbox, no Notification. A message to the paused Subagent carries it on.
+An Agent on Atomic 0.10 whose only unfinished Subagents are ones you paused (Esc on a shown Subagent), and any queued behind them (Atomic 0.11), and whose own turn is over, as it is too when `atomic -c` restores a Session with a Subagent paused. herdr still calls it working; hermux reads it from main's screen, or when Atomic lists the helper nowhere, from its saved session, and shows it as Paused, quietly: no orange, no Notification. A message to the paused Subagent carries it on.
 _Avoid_: stopped (Atomic's word for a Subagent ended for good), idle, stuck
 
 **Paused card**:
@@ -81,15 +81,27 @@ _Avoid_: input, text box, other
 ## Notifications
 
 **Notification**:
-A push message to the phone when an Agent needs you (it is blocked, its own question is on screen while its background work runs, or a Subagent of it waits for an answer) or has finished (it went from working, or Paused, to done). It names the Agent's folder and name, and tapping it opens that Terminal. Not the Inbox, which is a list inside the app.
+A push message to the phone when an Agent needs you (it is blocked, its own question is on screen while its background work runs, or a Subagent of it waits for an answer) or has finished (it went from working, or Paused, to done). It names the Agent's folder and name, and tapping it opens that Terminal.
 _Avoid_: alert, ping
 
 ## Home
 
-**Inbox**:
-The Agents that need you, plus those that finished since you last opened them in the app.
-_Avoid_: notifications, alerts
+**Home**:
+The first screen: the Agents that need you with their questions, then every other Agent that isn't idle, then the most recently active idle ones.
+_Avoid_: inbox, feed, dashboard
 
-**Activity**:
-The working and Paused Agents plus the most recently active others, in order of latest activity.
-_Avoid_: feed, recent list
+**Finished**:
+An Agent that completed since you last opened it in the app. Opening it makes it idle.
+_Avoid_: done (herdr's word, which stays after you open it here), unread
+
+**Mark**:
+The small shape that shows an Agent's state on Home and All terminals: speech bubble (needs you), disc (working), tick (finished), two bars (Paused), dash (idle), dotted ring (unclear). A Shell has a prompt glyph.
+_Avoid_: lamp (the round light on the agent screen and in the switcher), badge, icon
+
+**All terminals**:
+The list of every Terminal, by Project.
+_Avoid_: older sessions, all agents
+
+**Project**:
+The Terminals in one folder and the folders inside it, on All terminals. A Terminal in your home folder takes no other in.
+_Avoid_: workspace (that is Herdr's, and can hold several Projects), repo

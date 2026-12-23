@@ -165,10 +165,9 @@ export function createHttpClient({ readTimeoutMs = READ_TIMEOUT_MS } = {}) {
   return {
     isSample: false,
 
-    async listAgents(linePanes = []) {
-      const query = linePanes.length ? `?lines=${encodeURIComponent(linePanes.join(","))}` : "";
+    async listAgents() {
       /** @type {{ agents: Agent[] }} */
-      const answer = await read(`api/agents${query}`);
+      const answer = await read("api/agents");
       return answer.agents;
     },
 

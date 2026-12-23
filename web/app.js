@@ -1,6 +1,6 @@
 import { createHttpClient, createPushClient } from "./api.js";
 import { homeLists, memoryStorage, recordOpened } from "./home.js";
-import { find, fitField, need } from "./dom.js";
+import { find, findAll, fitField, need } from "./dom.js";
 import { createAnswering } from "./answering.js";
 import { createAttachment } from "./attach.js";
 import { composerHtml } from "./composer.js";
@@ -9,10 +9,9 @@ import { createKeyBar } from "./key-bar.js";
 import { escapeHtml, icon } from "./html.js";
 import { createFileSheet } from "./file-sheet.js";
 import { bindCopy, bindFile, bindView } from "./links.js";
-import { listRenderer } from "./list-render.js";
 import { bellHtml, createNotifications, looksLikeBrave } from "./notifications.js";
 import { createNotifyPanel } from "./notify-panel.js";
-import { freshnessText } from "./live.js";
+import { createMotion } from "./motion.js";
 import { createPictureViewer } from "./picture-viewer.js";
 import { attachPausedCard } from "./paused-card.js";
 import { attachQuestionCard } from "./question-card.js";
@@ -21,14 +20,13 @@ import { drawLive } from "./live-render.js";
 import { readLive, shellParts } from "./reader.js";
 import { parseRoute, terminalHref } from "./routes.js";
 import { duration } from "./rows.js";
-import { FRESHNESS_SLOT, allScreenHtml, homeScreenHtml } from "./screens.js";
+import { allScreenHtml, homeScreenHtml } from "./screens.js";
 import {
   STATE_WORDS,
   describeTerminal,
   hasSwitcher,
   isShell,
   sendTarget,
-  retryingText,
   showTerminalName,
   terminalsLabel,
 } from "./terminals.js";
@@ -44,7 +42,6 @@ import { THEME_KEY, applyTheme, nextTheme, storedTheme, themeLabel } from "./the
  * @typedef {import("./types.js").RequestError} RequestError
  * @typedef {import("./session.js").Route} Route
  * @typedef {import("./session.js").Snapshot} Snapshot
- * @typedef {ReturnType<typeof setTimeout> | 0} TimerId
  * @typedef {import("./pipe-table.js").PipeTable} PipeTable
  * @typedef {import("./screen.js").Screen} Screen
  */
@@ -56,6 +53,7 @@ const client = demo ? (await import("./sample-data.js")).createSampleClient() : 
 const openedStore = demo ? memoryStorage() : localStorage;
 
 const TOUCH_SETTLE_MS = 1200;
+const LIFT_TO_CLICK_MS = 300;
 const NOTE_MS = 5000;
 const KEYBOARD_MIN_PX = 120;
 
@@ -64,13 +62,14 @@ const app = need(document, "#app");
 const session = createSession({
   client,
   openStream: (path) => new EventSource(path),
-  timers: { setInterval: (run, ms) => setInterval(run, ms), now: () => Date.now() },
+  timers: { setInterval: (run, ms) => setInterval(run, ms) },
   opened: openedStore,
 });
 
 let quietUntil = 0;
-/** @type {TimerId} */
 let deferredRender = 0;
+/** @type {Map<number, number>} the presses on the open list, by pointerId; once one lifts, the timer that ends it if no click comes */
+const listPresses = new Map();
 let noteTimer = 0;
 let pageWidth = 0;
 let restingHeight = 0;
@@ -136,7 +135,7 @@ function clockTime(date = new Date()) {
   return date.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
-const headerKeysHtml = () => {
+const dockKeysHtml = () => {
   const theme = storedTheme(localStorage);
   return `${bellHtml(notifications.view(), notifyPanel.isOpen())}<button class="theme-key" type="button" aria-label="${themeLabel(theme)}">${icon(`i-theme-${theme}`)}</button>`;
 };
@@ -151,54 +150,52 @@ const themeDocument = {
   },
 };
 
+const motion = createMotion({ page: app, view: window });
+
+/** Whether an agent that needs you is behind the status bar, which takes its ground. */
+let askingOnTop = false;
+
+function drawStatusBar() {
+  const asking = findAll(app, "[data-asks]").some((row) => {
+    const { top, bottom } = row.getBoundingClientRect();
+    return top <= 0 && bottom > 0;
+  });
+  if (asking === askingOnTop) return;
+  askingOnTop = asking;
+  applyTheme(themeDocument, storedTheme(localStorage), askingOnTop);
+}
+
 /** @param {HTMLElement} button */
 function switchTheme(button) {
   const theme = nextTheme(storedTheme(localStorage));
   localStorage.setItem(THEME_KEY, theme);
-  applyTheme(themeDocument, theme);
+  applyTheme(themeDocument, theme, askingOnTop);
   button.setAttribute("aria-label", themeLabel(theme));
   need(button, "use").setAttribute("href", `#i-theme-${theme}`);
 }
 
-/** @param {Snapshot} view */
-function freshnessLine(view) {
-  if (view.listError) return `<span class="freshness is-offline">${icon("i-offline")}${escapeHtml(retryingText(view.listError))}</span>`;
-  const time = clockTime(new Date(view.updatedAt || Date.now()));
-  return `<span class="freshness">${freshnessText({ streaming: view.streaming, sample: client.isSample, time })}</span>`;
-}
-
-const listView = listRenderer();
-
-/** @param {Snapshot} view */
-function renderHome(view) {
-  const html = homeScreenHtml({ view, home: homeLists(view.agents, openedStore), freshness: FRESHNESS_SLOT, keys: headerKeysHtml() });
-  const freshness = freshnessLine(view);
-  const change = listView.next({ screen: "home", shown: app.dataset.screen, html, freshness });
-  if (change === "none") return;
-  if (change === "rebuild") {
-    app.dataset.screen = "home";
-    app.innerHTML = html;
-  }
-  need(app, ".freshness").outerHTML = freshness;
-}
-
-/** @param {Snapshot} view */
-function renderAll(view) {
-  const html = allScreenHtml({ view, keys: headerKeysHtml() });
-  if (listView.next({ screen: "all", shown: app.dataset.screen, html }) !== "rebuild") return;
-  app.dataset.screen = "all";
-  app.innerHTML = html;
-}
+/** The HTML the open list was drawn from: a refresh that changes nothing redraws nothing. */
+let drawnList = "";
 
 function renderList() {
-  const focused = app.contains(document.activeElement) ? document.activeElement : null;
-  const href = focused?.getAttribute("href");
-  const action = focused?.getAttribute("data-action");
-  const selector = href ? `[href="${CSS.escape(href)}"]` : focused?.classList.contains("theme-key") ? ".theme-key" : focused?.classList.contains("bell-key") ? ".bell-key" : action ? `[data-action="${action}"]` : null;
   const view = session.snapshot();
-  if (view.route.name === "all") renderAll(view);
-  else renderHome(view);
-  if (selector) find(app, selector)?.focus({ preventScroll: true });
+  const screen = view.route.name;
+  const html = screen === "all" ? allScreenHtml({ view, opened: openedStore }) : homeScreenHtml({ view, home: homeLists(view.agents, openedStore), keys: dockKeysHtml() });
+  const redrawn = app.dataset.screen === screen;
+  if (redrawn && html === drawnList) return;
+  drawnList = html;
+  const draw = () => {
+    const focused = app.contains(document.activeElement) ? document.activeElement : null;
+    const href = focused?.getAttribute("href");
+    const selector = href ? `[href="${CSS.escape(href)}"]` : focused?.classList.contains("theme-key") ? ".theme-key" : focused?.classList.contains("bell-key") ? ".bell-key" : null;
+    app.dataset.screen = screen;
+    app.innerHTML = html;
+    if (selector) find(app, selector)?.focus({ preventScroll: true });
+    drawStatusBar();
+  };
+  if (redrawn) motion.redraw(draw);
+  else draw();
+  motion.drawn();
 }
 
 /** @type {WeakMap<HTMLElement, { text: string, shell: boolean, saved: PipeTable[] }>} */
@@ -443,13 +440,13 @@ function swapTo(paneId) {
 }
 
 function renderListSoon() {
-  const wait = quietUntil - Date.now();
+  const wait = listPresses.size ? TOUCH_SETTLE_MS : quietUntil - Date.now();
   if (wait <= 0) {
     renderList();
     return;
   }
-  clearTimeout(deferredRender);
-  deferredRender = setTimeout(renderListSoon, wait);
+  window.clearTimeout(deferredRender);
+  deferredRender = window.setTimeout(renderListSoon, wait);
 }
 
 function render() {
@@ -476,26 +473,55 @@ function noteStaleOutput({ output }) {
 }
 
 session.subscribe((change) => {
+  const view = session.snapshot();
   if (change === "screen") {
+    motion.keepGlows(view.agents.flatMap((agent) => (agent.agent_status === "blocked" ? agent.pane_id : [])));
     render();
     return;
   }
-  const view = session.snapshot();
   renderOutput(view);
   noteStaleOutput(view);
 });
 
+const DEPTH = { home: 0, all: 1, agent: 2 };
+
+/** @param {Route} route */
+const hrefOf = (route) => (route.name === "agent" ? terminalHref(route.paneId) : route.name === "all" ? "#/all" : "#/");
+
+/** @type {Route | null} */
+let shownRoute = null;
+/** How far down each list was when it was left, for coming back to it. */
+const listTops = { home: 0, all: 0 };
+
 function onRouteChange() {
   presses.screenChanged();
-  clearTimeout(deferredRender);
+  endListPresses();
+  window.clearTimeout(deferredRender);
   sheet.close({ restoreFocus: false });
   notifyPanel.close({ restoreFocus: false });
   pictures.close({ restoreFocus: false, popHistory: false });
   fileSheet.close({ restoreFocus: false, popHistory: false });
   earlier.leave();
   savedTables.leave();
-  session.open(parseRoute(location.hash));
+  const from = shownRoute;
+  const to = parseRoute(location.hash);
+  shownRoute = to;
+  if (from && from.name !== "agent") listTops[from.name] = window.scrollY;
+  session.open(to);
   liveScreen = null;
+  const steps = from ? DEPTH[to.name] - DEPTH[from.name] : 0;
+  if (!from || !steps) {
+    drawScreen(0);
+    return;
+  }
+  const opening = steps > 0;
+  const href = hrefOf(opening ? to : from);
+  motion.change({ opening, href, draw: () => drawScreen(opening || to.name === "agent" ? 0 : listTops[to.name]) });
+  if (!opening) find(app, `[href="${CSS.escape(href)}"]`)?.focus({ preventScroll: true });
+}
+
+/** @param {number} top how far down a list opens */
+function drawScreen(top) {
   const view = session.snapshot();
   delete app.dataset.agentStatus;
   delete app.dataset.kind;
@@ -507,8 +533,9 @@ function onRouteChange() {
   } else {
     quietUntil = 0;
     renderList();
-    window.scrollTo(0, 0);
+    window.scrollTo(0, top);
   }
+  drawStatusBar();
 }
 
 const holdStill = () => {
@@ -517,6 +544,44 @@ const holdStill = () => {
 window.addEventListener("touchstart", holdStill, { passive: true });
 window.addEventListener("touchmove", holdStill, { passive: true });
 window.addEventListener("scroll", holdStill, { passive: true });
+window.addEventListener("scroll", drawStatusBar, { passive: true });
+
+// While a press on a list is down nothing on it moves, so it opens the row it
+// began on. It ends with its click, or when there will be none: it scrolled,
+// opened a menu, or was dragged off its row.
+/** @param {PointerEvent} event */
+const endListPress = ({ pointerId }) => {
+  if (!listPresses.has(pointerId)) return;
+  window.clearTimeout(listPresses.get(pointerId));
+  listPresses.delete(pointerId);
+  if (!listPresses.size) motion.unfreeze();
+};
+// The browser may never say how a press ended once the page was hidden or
+// another screen opened.
+function endListPresses() {
+  for (const timer of listPresses.values()) window.clearTimeout(timer);
+  listPresses.clear();
+  motion.unfreeze();
+}
+window.addEventListener(
+  "pointerdown",
+  (event) => {
+    if (session.snapshot().route.name === "agent" || event.button !== 0) return;
+    window.clearTimeout(listPresses.get(event.pointerId));
+    listPresses.set(event.pointerId, 0);
+    motion.freeze();
+    holdStill();
+  },
+  true,
+);
+window.addEventListener(
+  "pointerup",
+  (event) => {
+    if (listPresses.has(event.pointerId)) listPresses.set(event.pointerId, window.setTimeout(() => endListPress(event), LIFT_TO_CLICK_MS));
+  },
+  true,
+);
+for (const end of /** @type {const} */ (["click", "contextmenu", "pointercancel"])) window.addEventListener(end, endListPress, true);
 
 app.addEventListener("click", (event) => {
   const target = event.target instanceof Element ? event.target : null;
@@ -527,12 +592,18 @@ app.addEventListener("click", (event) => {
 });
 
 notifications.subscribe(() => {
-  if (session.snapshot().route.name !== "agent") renderList();
+  if (session.snapshot().route.name !== "agent") renderListSoon();
 });
 
 window.visualViewport?.addEventListener("resize", readKeyboard);
 window.addEventListener("hashchange", onRouteChange);
 document.addEventListener("visibilitychange", () => {
+  if (session.snapshot().route.name !== "agent") {
+    presses.screenChanged();
+    endListPresses();
+    quietUntil = 0;
+    renderListSoon();
+  }
   if (document.visibilityState === "visible") {
     session.visible();
     notifications.refresh();

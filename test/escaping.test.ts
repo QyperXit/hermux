@@ -1,10 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { memoryStorage } from "../web/home.js";
+import { homeLists, memoryStorage } from "../web/home.js";
 import { escapeHtml } from "../web/html.js";
 import { messageHtml } from "../web/history.js";
 import { readerHtml } from "../web/reader.js";
-import { allRowHtml, homeBodyHtml, rowHtml, shellRowHtml } from "../web/rows.js";
-import { lineErrorHtml, sheetRowsHtml, showTerminalName, switcherRows } from "../web/terminals.js";
+import { allScreenHtml, homeScreenHtml } from "../web/screens.js";
+import { sheetRowsHtml, showTerminalName, switcherRows } from "../web/terminals.js";
+import { snapshot } from "./support/lists";
+import type { Snapshot } from "../web/session.js";
 import { asPageElement, fakePage, type FakeElement } from "./support/fake-dom";
 import { drawComposer } from "../web/composer.js";
 import { keyBarScreen } from "./support/key-bar";
@@ -18,7 +20,7 @@ const HOSTILE = [
   `</a></span><a href="javascript:alert(1)">`,
 ];
 
-const ownTags = /<\/?(a|span|small|svg|use|li|section|h2|div|p|button|label|textarea)\b(?:[^<>"]|"[^"<>]*")*>/g;
+const ownTags = /<\/?(a|span|small|svg|use|li|ul|header|section|h1|h2|div|p|button|label|textarea)\b(?:[^<>"]|"[^"<>]*")*>/g;
 function expectInert(html: string) {
   const text = html.replace(ownTags, "");
   expect(text).not.toMatch(/[<>"]/);
@@ -70,34 +72,36 @@ describe("the page's renderers with hostile server text", () => {
     title: value,
     latest_line: value,
   });
+  const lists = (over: Partial<Snapshot>) => {
+    const view = snapshot(over);
+    const opened = memoryStorage();
+    return [homeScreenHtml({ view, home: homeLists(view.agents, opened), keys: "" }), allScreenHtml({ view, opened })];
+  };
   const failed = (value: string) => ({ ...shell(value), latest_line: null, latest_line_error: { code: "herdr_failed", message: value } });
 
   for (const value of HOSTILE) {
-    test(`home, All and shell rows keep ${JSON.stringify(value)} as text`, () => {
+    test(`home and All keep ${JSON.stringify(value)} as text, in a folder, session, tab, question, Latest line, path or error`, () => {
       const row = agent(value);
-      expectInert(rowHtml(row, { line: "" }));
-      expectInert(allRowHtml(row));
-      expectInert(allRowHtml({ ...row, latest_line: undefined, agent_status: "idle" }));
-      expectInert(homeBodyHtml({ blocked: [{ ...row, agent_status: "blocked" }], finished: [{ ...row, agent_status: "done" }], activity: [{ agent: row, older: false }, { agent: { ...row, agent_status: "idle" }, older: true }], working: [row], olderCount: 1 }));
-      expectInert(shellRowHtml(shell(value)));
-      expectInert(shellRowHtml(failed(value)));
-      expect(rowHtml(row, { line: "" })).toContain(escapeHtml(value));
-    });
-
-    test(`a row tagged by its tab's label keeps ${JSON.stringify(value)} as text`, () => {
-      const tabbed = { ...agent(value), terminal_title_stripped: "", tab: { id: "w9:tD", label: value, number: 4 } };
-      const tag = `>${escapeHtml(value)}</small>`;
-      for (const html of [rowHtml(tabbed, { line: "" }), allRowHtml(tabbed), homeBodyHtml({ blocked: [{ ...tabbed, agent_status: "blocked" }], finished: [], activity: [{ agent: tabbed, older: false }], working: [tabbed], olderCount: 0 }), shellRowHtml(shell(value))]) {
+      const tabbed = { ...row, pane_id: "w9:pE", terminal_title_stripped: "", tab: { id: "w9:tE", label: value, number: 4 } };
+      const asking = { ...row, pane_id: "w9:pF", agent_status: "blocked", question: value };
+      const lined = { ...asking, pane_id: "w9:pG", question: undefined };
+      const unread = { ...lined, pane_id: "w9:pH", latest_line: null, latest_line_error: { code: "herdr_failed", message: value } };
+      const agents = [row, tabbed, asking, lined, unread];
+      const error = { code: "herdr_failed", message: value };
+      const inFolder = `sub ${value.replaceAll("/", "")}`;
+      const terminals = [shell(value), { ...shell("server"), pane_id: "w9:p3", cwd: "/srv/shop" }, { ...shell("dev"), pane_id: "w9:p4", cwd: `/srv/shop/${inFolder}` }];
+      const drawn = [...lists({ agents, terminals, listError: error }), ...lists({ agents, terminals, terminalsError: error })];
+      for (const html of drawn) {
         expectInert(html);
-        expect(html).toContain(tag);
+        expect(html).toContain(escapeHtml(value));
       }
+      expect(drawn[1]).toContain(escapeHtml(inFolder));
     });
 
     test(`the switcher sheet and a row's line error keep ${JSON.stringify(value)} as text`, () => {
       const html = sheetRowsHtml(switcherRows([shell(value), failed(value), { ...agent(value), kind: "atomic", status: "working", workspace: { id: null, label: null }, tab: { id: "t", label: value, number: 3 }, title: null }], "w9:p2"), (paneId: string) => `#/agent/${encodeURIComponent(paneId)}`);
       expectInert(html);
-      expectInert(lineErrorHtml(failed(value)));
-      expect(lineErrorHtml(failed(value))).toContain(escapeHtml(value));
+      expect(html).toContain(escapeHtml(value));
     });
 
     test(`the screen header shows a tab labelled ${JSON.stringify(value)} as text, with the pane ID only as its title`, () => {
@@ -175,20 +179,13 @@ describe("the page's renderers with hostile server text", () => {
     }
   });
 
-  test("a hostile agent status stays inside its data-status attribute as text", () => {
+  test("a hostile agent status is an unclear agent, and no part of the page", () => {
     for (const value of HOSTILE) {
-      const row = { ...agent("folder"), agent_status: value, latest_line: "a line" };
-      expectInert(rowHtml(row, { line: "" }));
-      expectInert(allRowHtml(row));
-      expectInert(allRowHtml({ ...row, latest_line: undefined }));
-      expectInert(homeBodyHtml({ blocked: [], finished: [], activity: [{ agent: row, older: false }], working: [], olderCount: 0 }));
-      expect(rowHtml(row, { line: "" })).toContain(`data-status="${escapeHtml(value)}"`);
-    }
-  });
-
-  test("herdr's real statuses reach data-status as they are", () => {
-    for (const status of ["blocked", "working", "idle", "done", "unknown"]) {
-      expect(rowHtml({ ...agent("folder"), agent_status: status }, { line: "" })).toContain(`data-status="${status}"`);
+      for (const html of lists({ agents: [{ ...agent("folder"), agent_status: value, latest_line: "" }] })) {
+        expectInert(html);
+        expect(html).not.toContain(escapeHtml(value));
+        expect(html).toContain('aria-label="Unclear"');
+      }
     }
   });
 });

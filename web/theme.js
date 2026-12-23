@@ -38,12 +38,14 @@ export const themeLabel = (theme) => `Theme: ${NAMES[theme]}. Switch to ${NAMES[
 /**
  * @param {ThemeDocument} doc
  * @param {Theme} theme
+ * @param {boolean} [asking] an agent that needs you is at the top of the screen, behind the status bar
  */
-export function applyTheme(doc, theme) {
+export function applyTheme(doc, theme, asking = false) {
   if (theme === "system") delete doc.documentElement.dataset.theme;
   else doc.documentElement.dataset.theme = theme;
   for (const meta of doc.querySelectorAll('meta[name="theme-color"]')) {
-    meta.content = meta.dataset[theme === "system" ? (meta.media.includes("dark") ? "dark" : "light") : theme] ?? "";
+    const shade = theme === "system" ? (meta.media.includes("dark") ? "dark" : "light") : theme;
+    meta.content = meta.dataset[asking ? `${shade}Asking` : shade] ?? "";
   }
   const scheme = doc.querySelector('meta[name="color-scheme"]');
   if (scheme) scheme.content = theme === "system" ? "light dark" : theme;

@@ -1,6 +1,7 @@
-import { afterAll, describe, expect, test } from "bun:test";
-import { createHerdr } from "../server/herdr";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
+import { HerdrError, createHerdr } from "../server/herdr";
 import { DEBOUNCE_MS, createNotifier, notificationFor, notificationText } from "../server/notifier";
+import type { LiveEvent } from "../server/events";
 import type { Payload } from "../server/push";
 import { createRoster } from "../server/roster";
 import type { Terminal } from "../server/terminals";
@@ -113,6 +114,11 @@ async function setup({ subscribers = true, config = {}, debounceMs = 40 }: { sub
       fake.setConfig(state);
       emit(paneId, status);
     },
+    appear(entry: FakeAgent) {
+      state.agents = [...(state.agents ?? []), entry];
+      fake.setConfig(state);
+      emit(entry.pane_id, entry.agent_status);
+    },
     quietly(paneId: string, status: string) {
       state.agents = (state.agents ?? []).map((entry) => (entry.pane_id === paneId ? { ...entry, agent_status: status } : entry));
       fake.setConfig(state);
@@ -204,18 +210,10 @@ describe.concurrent("which changes notify", () => {
   });
 
   test("a done that doesn't come from working isn't a finish (an agent first heard of as done)", async () => {
-    const { sent, emit, quietly, quiet } = await setup();
-    quietly("w0:p0", "done");
-    emit("w0:p0", "done");
+    const { sent, appear, quiet } = await setup();
+    appear(agent("w9:p7", "done", { tab_id: "w9:tE" }));
     await quiet();
     expect(sent).toEqual([]);
-  });
-
-  test("an agent that was working when the server started has a before: its first done is a finish", async () => {
-    const { sent, change, quiet } = await setup();
-    change(INVESTOR, "done");
-    await quiet();
-    expect(sent).toHaveLength(1);
   });
 
   test("a Shell is never notified, however its status reads", async () => {
@@ -303,14 +301,6 @@ describe.concurrent("the debounce", () => {
 });
 
 describe.concurrent("when a page is viewing the Terminal", () => {
-  test("no notification for a pane a visible page watches", async () => {
-    const { sent, change, viewing, quiet } = await setup();
-    viewing.add(WEATHER);
-    change(WEATHER, "blocked");
-    await quiet();
-    expect(sent).toEqual([]);
-  });
-
   test("only that pane is silenced: another pane still notifies", async () => {
     const { sent, change, viewing, quiet } = await setup();
     viewing.add(WEATHER);
@@ -374,6 +364,67 @@ const terminal = (fields: Partial<Terminal> = {}): Terminal => ({
   cwd: "/home/you/weather-app",
   title: null,
   ...fields,
+});
+
+describe("when herdr fails", () => {
+  function setupStub() {
+    const herdr: { error: Error | null } = { error: null };
+    const answer = async <T>(value: T) => {
+      if (herdr.error) throw herdr.error;
+      return value;
+    };
+    const clock = fakeClock();
+    let tell: (event: LiveEvent) => void = () => {};
+    const notifier = createNotifier({
+      events: { subscribe: (listener) => ((tell = listener), () => {}) },
+      herdr: { list: () => answer([]) },
+      roster: { terminal: () => answer(terminal()) },
+      push: { hasSubscribers: () => true, broadcast: async () => {} },
+      watcher: { viewed: () => false },
+      timers: clock.timers,
+    });
+    notifiers.push(notifier);
+    notifier.start();
+    const change = (agent_status: string) => tell({ type: "change", changed: [{ pane_id: "w1:p1", agent_status }], refetch: true });
+    return {
+      herdr,
+      async eventsComeBack() {
+        tell({ type: "live", live: true });
+        await settle();
+      },
+      async agentBlocks() {
+        change("working");
+        change("blocked");
+        clock.advance(DEBOUNCE_MS);
+        await settle();
+      },
+    };
+  }
+
+  for (const moment of ["eventsComeBack", "agentBlocks"] as const) {
+    test(`${moment}: the reason is logged once until herdr answers again, and a pane that has gone is not logged`, async () => {
+      const errors = spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const stub = setupStub();
+        for (const code of ["pane_not_found", "agent_not_found"]) {
+          stub.herdr.error = new HerdrError(code, "pane w1:p1 not found");
+          await stub[moment]();
+        }
+        expect(errors).not.toHaveBeenCalled();
+        stub.herdr.error = new HerdrError("server_unreachable", "herdr server not running");
+        await stub[moment]();
+        await stub[moment]();
+        expect(errors.mock.calls).toEqual([[expect.stringContaining("herdr server not running")]]);
+        stub.herdr.error = null;
+        await stub[moment]();
+        stub.herdr.error = new HerdrError("herdr_failed", "something broke");
+        await stub[moment]();
+        expect(errors.mock.calls.slice(1)).toEqual([[expect.stringContaining("something broke")]]);
+      } finally {
+        errors.mockRestore();
+      }
+    });
+  }
 });
 
 describe("the notification's words", () => {

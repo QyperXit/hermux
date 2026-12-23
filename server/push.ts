@@ -25,6 +25,22 @@ export const webPushSend =
 
 const statusOf = (error: unknown) => (isRecord(error) && typeof error.statusCode === "number" ? error.statusCode : undefined);
 
+// Why a send got no answer, in words of our own: an error's message can hold
+// the subscription's address. A runtime error code and a class name can't.
+const REASONS: [RegExp, string][] = [
+  [/^Socket timeout$/, "no answer in time"],
+  [/^Vapid subject /, "AGENTS_PUSH_SUBJECT isn't a mailto: or https: address"],
+  [/^Vapid (public|private) key /, "the server's push keys are damaged"],
+  [/^The subscription (p256dh|auth) /, "the phone's saved keys are damaged"],
+];
+const ERROR_CODE = /^[A-Z][A-Z0-9_]*$/;
+
+function reasonOf(error: unknown): string {
+  if (!(error instanceof Error)) return "an unexpected error";
+  if ("code" in error && typeof error.code === "string" && ERROR_CODE.test(error.code)) return error.code;
+  return REASONS.find(([pattern]) => pattern.test(error.message))?.[1] ?? `an unexpected ${error.constructor.name}`;
+}
+
 // Dead for good: the push service has forgotten this subscription.
 const isGone = (status: number | undefined) => status === 404 || status === 410;
 const isTransient = (status: number | undefined) => status === undefined || status === 429 || status >= 500;
@@ -32,12 +48,12 @@ const isTransient = (status: number | undefined) => status === undefined || stat
 type Delivery = "sent" | "gone" | "failed";
 
 export function createPush({ store, send, retryMs = RETRY_MS, log = console.error }: { store: PushStore; send: Send; retryMs?: number; log?: (message: string) => void }) {
-  async function attempt(subscription: Subscription, text: string): Promise<{ status?: number } | null> {
+  async function attempt(subscription: Subscription, text: string): Promise<{ status?: number; reason: string } | null> {
     try {
       await send(subscription, text);
       return null;
     } catch (error) {
-      return { status: statusOf(error) };
+      return { status: statusOf(error), reason: reasonOf(error) };
     }
   }
 
@@ -54,7 +70,7 @@ export function createPush({ store, send, retryMs = RETRY_MS, log = console.erro
       log("Push: a subscription expired (the push service answered it is gone) and was removed.");
       return "gone";
     }
-    log(`Push: the push service didn't accept a notification (${failure.status ?? "no answer"}).`);
+    log(failure.status === undefined ? `Push: a notification couldn't be sent (${failure.reason}).` : `Push: the push service didn't accept a notification (${failure.status}).`);
     return "failed";
   }
 

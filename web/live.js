@@ -94,9 +94,3 @@ export function createLiveStream({ open, onHealth, onEvent, onStream = () => {},
 
   return { start, stop, isHealthy: () => healthy };
 }
-
-/** @param {{ streaming: boolean, sample: boolean, time: string }} state */
-export function freshnessText({ streaming, sample, time }) {
-  if (streaming) return "Live";
-  return `${sample ? "Sample data" : "Live"} · ${time}`;
-}

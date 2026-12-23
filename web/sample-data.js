@@ -131,11 +131,14 @@ let seq = 390;
 
 /** @type {Agent[]} */
 const agents = [
-  { pane_id: "w8:p1", workspace_id: "w8", agent_status: "blocked", state_change_seq: 387, cwd: "/home/you/projects/weather-app", terminal_title_stripped: "atomic - weather-app", since: now - 4 * MINUTE, latest_line: "Release track: Where should I upload the bundle?" },
+  { pane_id: "w8:p1", workspace_id: "w8", agent_status: "blocked", state_change_seq: 387, cwd: "/home/you/projects/weather-app", terminal_title_stripped: "atomic - weather-app", since: now - 4 * MINUTE, latest_line: "Release track: Where should I upload the bundle?", question: "Where should I upload the bundle?" },
   { pane_id: "w9:pD", workspace_id: "w9", agent_status: "working", state_change_seq: 380, cwd: "/home/you/projects/usage-dashboard", terminal_title_stripped: "atomic - new next - usage-dashboard", since: now - 7 * MINUTE, latest_line: "Now checking the dashboard renders the same totals as the CSV export…" },
   { pane_id: "wF:p1", workspace_id: "wF", agent_status: "working", state_change_seq: 389, cwd: "/home/you/projects/hermux", terminal_title_stripped: "atomic - hermux", since: now - 1 * MINUTE, latest_line: "The list screen renders from sample data. Next I'm wiring the agent screen's key bar and the hold-to-send Ctrl+C key." },
   { pane_id: "wA:pN", workspace_id: "wA", agent_status: "done", state_change_seq: 384, completion_seq: 384, cwd: "/home/you/projects/todo-cli", terminal_title_stripped: "atomic - todo-cli", since: now - 22 * MINUTE, latest_line: "Nothing is committed yet. Say \"commit it\" and I'll write the commit with the usual trailers." },
+  { pane_id: "wB:p1", workspace_id: "wB", agent_status: "paused", state_change_seq: 371, cwd: "/home/you/projects/recipe-book", terminal_title_stripped: "atomic - recipe-book", since: now - 40 * MINUTE, latest_line: "tester is paused · send to continue" },
   ...[
+    ["wD:p1", "/home/you/projects/budget-tracker", "atomic - budget-tracker"],
+    ["wE:p1", "/home/you/projects/portfolio-site", "atomic - portfolio-site"],
     ["w9:pE", "/home/you/projects/usage-dashboard", "atomic - usage-dashboard"],
     ["w9:pF", "/home/you/projects/usage-dashboard", "atomic - New agent - usage-dashboard"],
     ["w9:pG", "/home/you/projects/usage-dashboard", "atomic - usage-dashboard"],
@@ -144,9 +147,6 @@ const agents = [
     ["wA:pF", "/home/you/projects/todo-cli", "atomic - todo-cli"],
     ["wA:pH", "/home/you/projects/todo-cli/idea", "atomic - idea"],
     ["wA:pM", "/home/you/projects/todo-cli/idea", "atomic - idea"],
-    ["wB:p1", "/home/you/projects/recipe-book", "atomic - recipe-book"],
-    ["wD:p1", "/home/you/projects/budget-tracker", "atomic - budget-tracker"],
-    ["wE:p1", "/home/you/projects/portfolio-site", "atomic - portfolio-site"],
     ["wA:pG", "/home/you/projects/todo-cli", "atomic - todo-cli"],
     ["wA:pK", "/home/you/projects/todo-cli", "atomic - todo-cli"],
   ].map(([pane_id, cwd, terminal_title_stripped], i) => ({
@@ -162,7 +162,7 @@ const agents = [
 ];
 
 /** @type {Record<string, string>} */
-const WORKSPACES = { w8: "weather-app", w9: "usage-dashboard", wA: "todo-cli", wB: "recipe-book", wD: "budget-tracker", wE: "portfolio-site", wF: "hermux" };
+const WORKSPACES = { w2: "dotfiles", w8: "weather-app", w9: "usage-dashboard", wA: "todo-cli", wB: "recipe-book", wD: "budget-tracker", wE: "portfolio-site", wF: "hermux" };
 /** @type {Record<string, [label: string, number: number]>} */
 const TABS = {
   "w8:p1": ["release", 1],
@@ -183,6 +183,7 @@ const TABS = {
   "w9:pA": ["dev server", 10],
   "w9:p9": ["tests", 9],
   "wA:p5": ["qly", 5],
+  "w2:p2": ["2", 2],
 };
 /** @param {string} paneId @returns {Terminal["tab"]} */
 function tabOf(paneId) {
@@ -198,6 +199,8 @@ const shells = [
   ["w9:pA", "projects/usage-dashboard", "ready - started server on http://localhost:3000"],
   ["w9:p9", "projects/usage-dashboard", "✓ 214 passed"],
   ["wA:p5", "projects/todo-cli", shellPrompt("projects/todo-cli")],
+  ["w2:p2", "projects/weather-app/android/app", "BUILD SUCCESSFUL in 2m 41s"],
+  ["w2:p1", "projects/dotfiles", shellPrompt("projects/dotfiles")],
 ].map(([pane_id, path, line]) => ({ pane_id, workspace_id: pane_id.split(":")[0], cwd: `/home/you/${path}`, line }));
 
 /** @typedef {(typeof shells)[number]} Shell */

@@ -9,7 +9,7 @@ import type { Payload } from "../server/push";
 import { createRoster } from "../server/roster";
 import { readerParts } from "../web/reader.js";
 import { plainText, readScreen } from "../web/screen.js";
-import { mayHidePaused, pausedHelpers, showHelpersStep, stepToTask, taskRows } from "../web/subagents.js";
+import { pausedHelpers, showHelpersStep, stepToTask, taskRows } from "../web/subagents.js";
 import { makeFakeHerdr, type FakeAgent } from "./fake-herdr";
 import * as A from "./support/atomic-0122";
 import * as A10 from "./support/atomic-01010";
@@ -28,14 +28,14 @@ const herdrShowing = (agent_status: string, screen: string) => createHerdr(makeF
 
 describe("Atomic 0.12.2: main's own question while a helper still runs (herdr says working)", () => {
   test("the question on screen makes the agent need you, its question the Latest line", () => {
-    expect(readLook(A.MAIN_QUESTION_HELPER_RUNNING_SCREEN)).toEqual({ line: "Latch: Which latch should the gate get?", waiting: true, paused: null, unlisted: false });
+    expect(readLook(A.MAIN_QUESTION_HELPER_RUNNING_SCREEN)).toEqual({ line: "Latch: Which latch should the gate get?", question: "Which latch should the gate get?", waiting: true, paused: null, unlisted: false });
   });
 
   test("the trust prompt too", () => {
     expect(readLook(A10.TRUST_SCREEN)).toMatchObject({ waiting: true, paused: null, unlisted: false });
   });
 
-  test("the agent list, terminals and the look say blocked (Inbox, lamp); herdr's own status is kept for done or idle", async () => {
+  test("the agent list, terminals and the look say blocked; herdr's own status is kept for done or idle", async () => {
     const roster = createRoster(herdrShowing("working", A.MAIN_QUESTION_HELPER_RUNNING_SCREEN), () => 1_000);
     expect((await roster.agents([])).map((row) => [row.agent_status, row.latest_line])).toEqual([["blocked", "Latch: Which latch should the gate get?"]]);
     expect((await roster.terminal(PANE))?.status).toBe("blocked");
@@ -91,11 +91,6 @@ describe("Atomic 0.12.2: Atomic's own rows are never the Latest line", () => {
 });
 
 describe("Atomic 0.12.2: queued helpers behind a paused one", () => {
-  test("main at rest, its panel holding a paused helper and queued ones: Paused, naming the paused one", () => {
-    expect(pausedHelpers(readScreen(A.PAUSED_QUEUED_PANEL_SCREEN))).toEqual({ names: ["scribe"] });
-    expect(readLook(A.PAUSED_QUEUED_PANEL_SCREEN)).toMatchObject({ waiting: false, paused: { names: ["scribe"] } });
-  });
-
   test("the agent list says paused, quietly: its line, no lamp, and nothing in the look's waiting", async () => {
     const roster = createRoster(herdrShowing("working", A.PAUSED_QUEUED_PANEL_SCREEN), () => 1_000);
     expect((await roster.agents([])).map((row) => [row.agent_status, row.latest_line])).toEqual([["paused", "scribe is paused · send to continue"]]);
@@ -151,11 +146,6 @@ const storePaused = (sessions: Session[], screen: string) => {
 };
 
 describe("Atomic 0.12.2: main's latest reply too short to match (\"Noted.\")", () => {
-  test("the screen may hide a paused helper, and the store confirms it by the reply before", () => {
-    expect(mayHidePaused(readScreen(A.PAUSED_SHORT_REPLY_SCREEN))).toBe(true);
-    expect(storePaused([A.DOCK_EBB], A.PAUSED_SHORT_REPLY_SCREEN)).toEqual(["scribe"]);
-  });
-
   test("the agent list says paused, naming it", async () => {
     const history = createHistory({ herdr: {} as Herdr, openStore: () => openSessionStore(makeStore([A.DOCK_EBB])) });
     const roster = createRoster(herdrShowing("working", A.PAUSED_SHORT_REPLY_SCREEN), () => 1_000, { pausedInStore: history.pausedHelpers });

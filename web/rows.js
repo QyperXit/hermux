@@ -1,12 +1,13 @@
+import { describe } from "./home.js";
 import { escapeHtml, icon } from "./html.js";
-import { calmLine, describe, olderKeyLabel } from "./home.js";
-import { STATE_WORDS, describeTerminal, lineErrorHtml, quietLineHtml, terminalName, terminalOfAgent } from "./terminals.js";
 import { terminalHref } from "./routes.js";
+import { lineErrorText, markHtml, tellApart, terminalOfAgent } from "./terminals.js";
 
 /**
  * @typedef {import("./types.js").Agent} Agent
- * @typedef {import("./types.js").Terminal} Terminal
  * @typedef {import("./home.js").Home} Home
+ * @typedef {import("./projects.js").Project} Project
+ * @typedef {import("./projects.js").ProjectTerminal} ProjectTerminal
  */
 
 /** @param {unknown} sinceMs */
@@ -19,90 +20,135 @@ export function duration(sinceMs) {
   return hours < 24 ? `${hours} h` : `${Math.floor(hours / 24)} d`;
 }
 
+const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
+// A stop that ends no sentence: a list's "1." or "a.", an initial, "e.g.", "vs.".
+const NOT_AN_END = /(?:^\W*\w{1,2}|(?:^|[\s,(])(?:\w|vs|etc|approx|Dr|Mr|Mrs|Ms))\.\s*$/;
+
+// Emphasis round whole words; `code` first, so that nothing in it counts. An
+// underscore pair needs a space or a mark inside, as __init__ is a name.
+const EMPHASIS = /`[^`]*`|(?<=^|[\s("'“‘«[])(?:(\*{1,3})(?=[^\s*])([^*]*)(?<=[^\s*])\1|(_{1,3})(?=[^\s_])([^_]*[\s.!?][^_]*)(?<=[^\s_])\3)(?=$|[\s.,;:!?)\]"'”’»])/g;
+const ENCLOSED = /"[^"]*"|“[^“”]*”|«[^«»]*»|`[^`]*`|\((?:[^()]|\([^()]*\))*\)|\[[^[\]]*\]|(?<!\w)(?:'[^']*'|‘[^‘’]*(?:’\w[^‘’]*)*’)(?!\w)/g;
+// A quote's or bracket's own marks, all but the full stop it closes with.
+const ENCLOSED_MARK = /[?？]|[.!](?=..)/g;
+// What can follow the mark that ends a sentence, up to the next space.
+const AFTER_END = /[.!?)\]}"'”’»*_`]/;
+
+/** @param {string} marks */
+const hide = (marks) => ",".repeat(marks.length);
+
 /**
- * @param {Agent} agent
- * @param {{ lamp?: string, line?: string, inbox?: boolean, idleTime?: boolean, older?: boolean }} options
+ * `word` with only the marks at its end: one inside is part of an address, a
+ * file name or a version.
+ * @param {string} word
  */
-export function rowHtml(agent, { lamp = agent.agent_status, line = "", inbox = false, idleTime = false, older = false }) {
-  const { folder } = describe(agent);
-  const time = agent.agent_status === "idle" && !idleTime ? "" : duration(agent.since);
-  return `
-    <a class="row ${inbox ? "row-inbox" : ""} ${older ? "is-older" : ""}" href="${terminalHref(agent.pane_id)}" data-status="${escapeHtml(lamp)}">
-      <span class="lamp" aria-hidden="true"></span>
-      <span class="row-text">
-        <span class="row-title"><span class="row-folder">${escapeHtml(folder)}</span> ${tagHtml(terminalName(terminalOfAgent(agent)), agent.pane_id)}</span>
-        ${line}
-      </span>
-      ${time ? `<span class="row-time ${inbox ? "is-key" : ""}">${escapeHtml(time)}</span>` : ""}
-    </a>`;
+function endMarks(word) {
+  let end = word.length;
+  while (end > 0 && AFTER_END.test(word[end - 1])) end--;
+  return word.slice(0, end).replace(/[.!?]/g, hide) + word.slice(end);
+}
+
+/**
+ * The first sentence of `text` that asks something, else its first sentence.
+ * @param {string} text
+ */
+export function askingSentence(text) {
+  const words = text.trim().replace(EMPHASIS, (all, _, starred, __, scored) => starred ?? scored ?? all);
+  const plain = words
+    .replace(ENCLOSED, (part) => part.replace(ENCLOSED_MARK, hide))
+    // "Proceed?(y/n)" is one sentence, its choices and all.
+    .replace(/(?<=[?？])\([^()]*\)/g, (choices) => ")".repeat(choices.length))
+    .replace(/\S+/g, endMarks);
+  let start = 0;
+  let first = "";
+  for (const { segment, index } of sentences.segment(plain)) {
+    const end = index + segment.length;
+    if (NOT_AN_END.test(segment) && end < plain.length) continue;
+    if (/[?？]/.test(plain.slice(start, end))) return words.slice(start, end).trim();
+    first ||= words.slice(start, end).trim();
+    start = end;
+  }
+  return first;
+}
+
+/**
+ * What an agent that needs you asks, as home shows it.
+ * @param {Agent} agent
+ */
+const askOf = (agent) => askingSentence(agent.question ?? "") || agent.latest_line || lineErrorText(agent) || "Needs you";
+
+const BIG_MAX = 45;
+const BIG_WORD_MAX = 11;
+const MIDDLE_MAX = 110;
+const MIDDLE_WORD_MAX = 17;
+
+/**
+ * How large the top question is set: the longer it or its longest word, the smaller.
+ * @param {string} ask
+ */
+function askSize(ask) {
+  const word = Math.max(...ask.split(/\s+/).map((each) => each.length));
+  if (ask.length <= BIG_MAX && word <= BIG_WORD_MAX) return "big";
+  return ask.length <= MIDDLE_MAX && word <= MIDDLE_WORD_MAX ? "middle" : "small";
 }
 
 /**
  * @param {string} name
- * @param {string} paneId
+ * @param {string} tag what tells it apart, if anything needs to
  */
-const tagHtml = (name, paneId) => `<small class="row-tag" title="${escapeHtml(paneId)}">${escapeHtml(name)}</small>`;
-
-/** @param {string | null | undefined} text */
-const inboxLine = (text) => (text ? `<span class="row-line">${escapeHtml(text)}</span>` : "");
-/** @param {{ latest_line?: string | null }} agent */
-const latestLineHtml = (agent) => (agent.latest_line ? `<span class="row-tick">${escapeHtml(agent.latest_line)}</span>` : "");
+const nameHtml = (name, tag) => `<span class="name"><span class="name-folder">${escapeHtml(name)}</span>${tag ? ` <small class="name-tag">${escapeHtml(tag)}</small>` : ""}</span>`;
 
 /**
- * @param {string} title
- * @param {string[]} rows
- * @param {{ count?: boolean }} [options]
+ * Each agent's name as home shows it: its folder, with a session or tab name
+ * only where another agent listed has the same folder.
+ * @param {Agent[]} agents
+ * @returns {Map<Agent, string>}
  */
-export function sectionHtml(title, rows, { count = true } = {}) {
-  return `
-    <section class="section" aria-label="${title}">
-      <h2 class="section-title"><span>${title}</span>${count ? `<span class="count">${rows.length}</span>` : ""}</h2>
-      <div class="section-body">${rows.join("")}</div>
-    </section>`;
+function nameHtmls(agents) {
+  const folders = agents.map((agent) => describe(agent).folder);
+  /** @type {Map<Agent, string>} */
+  const names = new Map();
+  for (const folder of new Set(folders)) {
+    const alike = agents.filter((_, i) => folders[i] === folder);
+    const tags = alike.length > 1 ? tellApart(alike.map(terminalOfAgent)) : [];
+    alike.forEach((agent, i) => names.set(agent, nameHtml(folder, tags[i])));
+  }
+  return names;
 }
 
-/** @param {Home["activity"]} activity */
-export function activityRowsHtml(activity) {
-  const firstOlder = activity.findIndex(({ older }) => older);
-  return activity.map(({ agent, older }, index) => {
-    const active = agent.agent_status === "working" || agent.agent_status === "unknown";
-    const line = active ? latestLineHtml(agent) || lineErrorHtml(agent) : agent.latest_line ? `<span class="row-line is-quiet">${escapeHtml(agent.latest_line)}</span>` : lineErrorHtml(agent);
-    const fold = index === firstOlder ? `<div class="fold">Older</div>` : "";
-    return fold + rowHtml(agent, { line, idleTime: true, older });
-  });
-}
+// `data-move` names what a row is about, so motion.js finds it again after a redraw.
+/** @param {Agent} agent @param {string} className */
+const linkTo = (agent, className) => `<a class="${className}" href="${terminalHref(agent.pane_id)}" data-move="${escapeHtml(agent.pane_id)}"`;
 
 /** @param {Home} home */
-export function homeBodyHtml(home) {
-  const inbox = [
-    ...home.blocked.map((agent) => rowHtml(agent, { line: inboxLine(agent.latest_line) || lineErrorHtml(agent), inbox: true })),
-    ...home.finished.map((agent) =>
-      rowHtml(agent, { lamp: "done", line: inboxLine(agent.latest_line ? `Finished: ${agent.latest_line}` : "Finished"), inbox: true }),
-    ),
-  ];
+export function homeBodyHtml({ blocked, finished, paused, working, unclear, idle }) {
+  const names = nameHtmls([...blocked, ...finished, ...paused, ...working, ...unclear, ...idle]);
+  const [first, ...others] = blocked;
+  /** @type {[string, Agent[]][]} */
+  const rest = [["done", finished], ["paused", paused], ["working", working], ["unknown", unclear], ["idle", idle]];
+  const rows = rest.flatMap(([state, agents]) => agents.map((agent) => `${linkTo(agent, `row row-${state}`)}>${markHtml(state)} ${names.get(agent)}</a>`));
+  const top = first
+    ? `<h2 class="visually-hidden">Needs you</h2>
+    ${linkTo(first, "hero")} data-asks>
+      <span class="hero-name">${markHtml("blocked")} ${names.get(first)}</span>
+      <span class="hero-ask" data-size="${askSize(askOf(first))}">${escapeHtml(askOf(first))}</span>
+      <span class="hero-go">${icon("i-right")}</span>
+    </a>`
+    : `<p class="calm" data-move="calm">Nothing needs you</p>`;
   return `
-    ${inbox.length ? sectionHtml("Inbox", inbox) : `<p class="calm">${calmLine(home)}</p>`}
-    ${home.activity.length ? sectionHtml("Activity", activityRowsHtml(home.activity), { count: false }) : ""}
-    <div class="all-key-wrap">
-      <a class="all-key" href="#/all"><span>${olderKeyLabel(home.olderCount)}</span>${icon("i-chevron")}</a>
-    </div>`;
+    ${top}
+    ${others.map((agent) => `${linkTo(agent, "asking")} data-asks>${markHtml("blocked")} ${names.get(agent)}<span class="asking-text">${escapeHtml(askOf(agent))}</span></a>`).join("")}
+    ${rows.length ? `<h2 class="visually-hidden">Other agents</h2><div class="rows">${rows.join("")}</div>` : ""}`;
 }
 
-/** @param {Agent} agent */
-export const allRowHtml = (agent) =>
-  rowHtml(agent, { line: latestLineHtml(agent) || lineErrorHtml(agent) || quietLineHtml(STATE_WORDS[agent.agent_status] ?? agent.agent_status) });
+/** @param {ProjectTerminal} terminal */
+const projectTerminalHtml = ({ terminal, state, label, place }) =>
+  `<a class="project-terminal" href="${terminalHref(terminal.pane_id)}">${markHtml(state)} ${nameHtml(label, place)}</a>`;
 
-/** @param {Terminal} terminal */
-export function shellRowHtml(terminal) {
-  const { folder } = describeTerminal(terminal);
-  const line = latestLineHtml(terminal) || lineErrorHtml(terminal) || quietLineHtml("Shell");
-  return `
-    <a class="row row-shell" href="${terminalHref(terminal.pane_id)}">
-      ${icon("i-shell", "shell-glyph")}
-      <span class="row-text">
-        <span class="visually-hidden">Shell. </span>
-        <span class="row-title"><span class="row-folder">${escapeHtml(folder)}</span> ${tagHtml(terminalName(terminal), terminal.pane_id)}</span>
-        ${line}
-      </span>
-    </a>`;
+/** @param {Project} project */
+export function projectHtml({ folder, name, terminals }) {
+  const [only, ...more] = terminals;
+  const body = more.length
+    ? `<h2 class="project-name">${escapeHtml(name)}</h2><div class="project-terminals" role="group" aria-label="${escapeHtml(name)}">${terminals.map(projectTerminalHtml).join("")}</div>`
+    : `<h2><a class="project-only" href="${terminalHref(only.terminal.pane_id)}">${markHtml(only.state)} <span class="name">${escapeHtml(name)}</span></a></h2>`;
+  return `<li class="project" data-move="${escapeHtml(folder)}">${body}</li>`;
 }

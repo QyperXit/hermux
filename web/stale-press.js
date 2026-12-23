@@ -40,7 +40,7 @@ export function createPressGuard(page) {
   );
 
   return {
-    /** Another screen is open, or the same one again: presses still down belong to the one before. */
+    /** Another screen is open, or the same one again, as after the page was hidden: presses still down belong to the one before. */
     screenChanged() {
       screen++;
     },

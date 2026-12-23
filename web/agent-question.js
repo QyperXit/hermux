@@ -297,7 +297,7 @@ export function answerTap(question, number) {
 /** @param {Question | null} question */
 export const takesTypedAnswer = (question) => question?.form === "ask" && question.typing;
 
-// What a question asks, as one line for the home screen and a
-// notification: "Color: Red or blue?".
+// What a question asks, as one line for a notification and the switcher:
+// "Color: Red or blue?".
 /** @param {Question} question */
 export const questionLine = ({ title, text, prompt }) => [title, text[prompt]].filter(Boolean).join(": ");

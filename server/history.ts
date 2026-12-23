@@ -8,7 +8,7 @@ import { MAX_ANCHOR_CHARS, MAX_ANCHORS, holdsAnchor, pipeTables, withoutLinkTarg
 import { plainText, readScreen } from "../web/screen.js";
 import { promptState, shownAgent } from "../web/subagents.js";
 import { CONTROL, matchKey } from "../web/wrap.js";
-import { HerdrError, isRecord, parseJson, type Agent, type Herdr } from "./herdr";
+import { HerdrError, errorMessage, isRecord, parseJson, type Agent, type Herdr } from "./herdr";
 
 export const STORE_RETRY_MS = 30_000;
 const DEFAULT_PAGE = 30;
@@ -90,7 +90,8 @@ export function openSessionStore(path: string) {
     if (segments === undefined) {
       try {
         segments = db.query(SEGMENTS_SQL);
-      } catch {
+      } catch (error) {
+        if (!errorMessage(error).startsWith("no such table")) throw error;
         segments = null;
       }
     }

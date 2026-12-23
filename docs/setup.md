@@ -144,7 +144,7 @@ Agents of a built-in kind still go through `agent prompt` and `agent send-keys`.
 The server keeps one subscription to herdr's events open, so a change on the laptop shows on the phone at once rather than on the next 3 s refresh. The subscription only reads. The server sends herdr's socket one request, `events.subscribe`, because the herdr 0.9.5 CLI has no streaming subscribe. It covers status changes of every pane, and panes, tabs and workspaces being created, closed, renamed or moved. The server sends nothing else on the socket.
 
 - It uses the same socket as the herdr CLI in the server's pane. That's `HERDR_SOCKET_PATH` (Herdr sets it in its panes), else the socket of the `HERDR_SESSION` session, else `~/.config/herdr/herdr.sock`. The start line names it, as in `… (herdr: herdr, events: /home/you/.config/herdr/herdr.sock, …)`.
-- If the subscription can't start or drops, the server retries after 0.5 s, then 1, 2, 4 and 8 s, then every 10 s, and logs "Live updates: couldn't subscribe to herdr's events …". Meanwhile the page polls every 3 s, and its freshness line shows the time, as in "Live · 14:05", instead of "Live".
+- If the subscription can't start or drops, the server retries after 0.5 s, then 1, 2, 4 and 8 s, then every 10 s, and logs "Live updates: couldn't subscribe to herdr's events …". Meanwhile the page polls every 3 s and looks the same.
 - The page's stream is `GET /api/events`, using server-sent events. It has the same login check, answering 403 without `Tailscale-User-Login: <you@example.com>`. It answers only GET, with 405 otherwise, and refuses requests from other sites with 403. A hidden page closes it.
 
 To see the stream from the laptop:
@@ -175,7 +175,7 @@ While the phone shows a Terminal, the server pushes that Terminal's output as it
 
 The app can send your phone a notification when an agent needs you, or finishes. It is off until you turn it on.
 
-**Turn it on.** On the phone, open the app and tap the **bell** at the top right of the home screen, next to the theme key. (The All terminals screen has the same bell.) A small panel opens. Tap **Turn on** and allow notifications when the browser asks. The browser asks only after that tap. Then tap **Send test**: a "Test notification" should arrive within a few seconds. Do this once on each phone. **Turn off** in the same panel stops it again. The bell shows where things stand: a bell when notifications are on, a bell with a slash when they are off, and a grey bell with a slash when the browser blocks them or can't show them. `?demo` shows the bell and the panel but never turns anything on.
+**Turn it on.** On the phone, open the app and tap the **bell** at the bottom right of the home screen, next to the theme key. A small panel opens. Tap **Turn on** and allow notifications when the browser asks. The browser asks only after that tap. Then tap **Send test**: a "Test notification" should arrive within a few seconds. Do this once on each phone. **Turn off** in the same panel stops it again. The bell shows where things stand: a bell when notifications are on, a bell with a slash when they are off, and a grey bell with a slash when the browser blocks them or can't show them. `?demo` shows the bell and the panel but never turns anything on.
 
 **If the browser refuses.** The panel says so, in words, and names the fix.
 
@@ -201,7 +201,7 @@ The app can send your phone a notification when an agent needs you, or finishes.
 
 The page uses four routes, all with the usual login check (403), refusing other sites (403) and, for bodies, accepting only JSON (415): `GET /api/push/key` (the server's public key), `POST` and `DELETE /api/push/subscription` (`{"subscription": …}` and `{"endpoint": …}`) and `POST /api/push/test` (`{"endpoint": …}`, which sends the test to that one phone).
 
-A failed send is tried once more after 2 s. After that the server logs "Push: the push service didn't accept a notification (‹status›)." and carries on.
+A failed send is tried once more after 2 s. After that the server logs "Push: the push service didn't accept a notification (‹status›)." or, when there was no answer, "Push: a notification couldn't be sent (‹reason›)." and carries on.
 
 Real delivery to a phone is the one thing the tests can't show. After turning it on, leave the app (or lock the phone), let an agent block, and check the notification arrives and opens the right Terminal.
 

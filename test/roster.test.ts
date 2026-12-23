@@ -2,8 +2,6 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { createHerdr, type Herdr } from "../server/herdr";
 import { RECENT_IDLE_READS, RECENT_ROWS } from "../web/activity.js";
 import { createRoster } from "../server/roster";
-import type { Agent as PageAgent } from "../web/types.js";
-import { activityLinePanes, homeLists, memoryStorage, missingActivityLines, recordFirstSight, recordOpened } from "../web/home.js";
 import { makeFakeHerdr, type FakeAgent, type FakeConfig } from "./fake-herdr";
 import { herdrError, sorted } from "./support/http";
 import { FOOTER } from "./support/screens";
@@ -186,27 +184,6 @@ describe.concurrent("the agents list", () => {
     } finally {
       logged.mockRestore();
     }
-  });
-
-  test("every idle row home's Activity shows gets its line once the page names them, even when finished idle agents fill the recent reads", async () => {
-    const finished = idleRun("w1:p", RECENT_IDLE_READS, 200).map((row) => ({ ...row, completion_seq: row.state_change_seq }));
-    const older = idleRun("w3:p", 12, 10);
-    const agents = [agent("w2:pW", "working", 300), ...finished, ...older];
-    const { roster } = setup({ agents, outputs: wordsOf(agents) });
-    const store = memoryStorage();
-    recordOpened(store, { pane_id: "w0:p0", completion_seq: 1 });
-    const visit = async (named: string[]) => {
-      const listed: PageAgent[] = JSON.parse(JSON.stringify(await roster.agents(named)));
-      recordFirstSight(store, listed);
-      return homeLists(listed, store);
-    };
-    const first = await visit([]);
-    expect(first.finished).toHaveLength(RECENT_IDLE_READS);
-    expect(missingActivityLines(first)).toBe(true);
-    const named = activityLinePanes(first);
-    const second = await visit(named);
-    expect(missingActivityLines(second)).toBe(false);
-    expect(second.activity.filter(({ agent: row }) => row.agent_status === "idle").map(({ agent: row }) => row.latest_line)).toEqual(named.map((paneId) => `words of ${paneId}`));
   });
 });
 

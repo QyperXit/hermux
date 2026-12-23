@@ -103,6 +103,21 @@ export class FakeElement {
   get id() {
     return this.getAttribute("id") ?? "";
   }
+  get className() {
+    return this.getAttribute("class") ?? "";
+  }
+  set className(names: string) {
+    this.setAttribute("class", names);
+  }
+  get content() {
+    return this.getAttribute("content") ?? "";
+  }
+  set content(text: string) {
+    this.setAttribute("content", text);
+  }
+  get media() {
+    return this.getAttribute("media") ?? "";
+  }
   get hidden() {
     return this.hasAttribute("hidden");
   }
@@ -204,6 +219,23 @@ export class FakeElement {
     node.parent = this;
     this.childNodes = at < 0 ? [...this.childNodes, node] : [...this.childNodes.slice(0, at), node, ...this.childNodes.slice(at)];
     return node;
+  }
+
+  append(...nodes: FakeNode[]) {
+    for (const node of nodes) this.insertBefore(node, null);
+  }
+
+  after(node: FakeNode) {
+    const siblings = this.parent?.childNodes ?? [];
+    this.parent?.insertBefore(node, siblings[siblings.indexOf(this) + 1] ?? null);
+  }
+
+  // As a browser's: the attributes and what is inside, but no listener.
+  cloneNode(deep: boolean): FakeElement {
+    const copy = new FakeElement(this.localName, this.ownerDocument);
+    for (const [name, value] of this.attributes) copy.setAttribute(name, value);
+    if (deep) copy.append(...this.childNodes.map((node) => (node instanceof FakeText ? new FakeText(node.text) : node.cloneNode(true))));
+    return copy;
   }
 
   remove() {

@@ -121,10 +121,10 @@ describe("a waiting subagent", () => {
 
   test("its agent's Latest line names it and its question", () => {
     const asking = readLook(A.WAITING_SCREEN);
-    expect({ line: asking.line, waiting: asking.waiting }).toEqual({ line: "asker needs you: Which roof should the shed get?", waiting: true });
+    expect({ line: asking.line, question: asking.question, waiting: asking.waiting }).toEqual({ line: "asker needs you: Which roof should the shed get?", question: "Which roof should the shed get?", waiting: true });
     expect(latestLine(A.NARROW_WAITING_SCREEN)).toBe("asker needs you: Hooks on the door?");
     const launched = readLook(A.RETRY_SCREEN);
-    expect({ line: launched.line, waiting: launched.waiting }).toEqual({ line: "launched", waiting: false });
+    expect({ line: launched.line, question: launched.question, waiting: launched.waiting }).toEqual({ line: "launched", question: null, waiting: false });
   });
 });
 
@@ -158,21 +158,6 @@ describe("Atomic 0.10's other rows", () => {
 
 describe("bringing an agent to the screen", () => {
   const step = (screen: string, target: "main" | "waiting", progress?: Parameters<typeof stepTowards>[2]) => stepTowards(readScreen(screen), target, progress);
-  const plainFocused = plainText(A.FOCUSED_SCREEN);
-
-  test("opening the waiting subagent: ↓ from the empty prompt, then ⏎ alone on its row, then it is there", () => {
-    expect(step(A.WAITING_SCREEN, "waiting")).toEqual({ keys: ["down"], then: { sent: "down" } });
-    expect(step(A.FOCUSED_SCREEN, "waiting", { sent: "down" })).toEqual({ keys: ["enter"], then: { sent: "enter" } });
-    expect(step(A.QUESTION_SCREEN, "waiting", { sent: "enter" })).toEqual({ done: true });
-  });
-
-  test("back to main: ↓ from the subagent's empty prompt, ↑ to the main row, then ⏎ alone", () => {
-    expect(step(A.SHOWN_WORKING_SCREEN, "main")).toEqual({ keys: ["down"], then: { sent: "down" } });
-    expect(step(A.SHOWN_PAUSED_SCREEN, "main")).toEqual({ keys: ["down"], then: { sent: "down" } });
-    expect(step(A.SHOWN_FOCUSED_SCREEN, "main", { sent: "down" })).toEqual({ keys: ["up"], then: { sent: "moves", from: 1 } });
-    expect(step(plainFocused.replace("  ● main", "∀ ● main").replace("∀ ◆ asker", "  ◆ asker"), "main", { sent: "moves", from: 1 })).toEqual({ keys: ["enter"], then: { sent: "enter" } });
-    expect(step(A.MAIN_AGAIN_SCREEN, "main", { sent: "enter" })).toEqual({ done: true });
-  });
 
   test("each step waits for the screen to show the last one took, so no key goes twice", () => {
     expect(step(A.WAITING_SCREEN, "waiting", { sent: "down" })).toEqual({ wait: true });

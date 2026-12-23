@@ -1,5 +1,5 @@
 import { RECENT_IDLE_READS, RECENT_ROWS, seqOf } from "../web/activity.js";
-import { HerdrError, SHELL, type Agent, type Herdr, type Pane, type Tab } from "./herdr";
+import { HerdrError, SHELL, isPaneGone, type Agent, type Herdr, type Pane, type Tab } from "./herdr";
 import { pausedLine, type Paused } from "../web/subagents.js";
 import { readLook, shellLatestLine } from "./latest-line";
 import { kindOf, tabsOf, toTerminals, type Terminal } from "./terminals";
@@ -12,14 +12,14 @@ const OBSERVED_WITHIN_MS = 10_000;
 const TABS_REUSE_MS = 10_000;
 
 type LineError = { code: string; message: string };
-type LatestLine = { latest_line: string | null; latest_line_error?: LineError };
+type LatestLine = { latest_line: string | null; question?: string; latest_line_error?: LineError };
 
 type AgentState = { status: string; seq: unknown };
 type Look = AgentState & { at: number; since?: number };
 type Read = { at: number; line: string | null };
 type Helpers = { waiting: boolean; paused: Paused | null };
-type AgentRead = AgentState & Read & Helpers;
 type AgentLine = LatestLine & Helpers;
+type AgentRead = AgentState & { at: number; read: AgentLine };
 type PaneLine = LatestLine & Partial<Helpers>;
 
 const stateOf = (agent: Agent): AgentState => ({ status: agent.agent_status, seq: agent.state_change_seq });
@@ -49,7 +49,7 @@ function failedRead(error: unknown): LatestLine {
     console.error(error);
     return { latest_line: null, latest_line_error: { code: "server_error", message: "The server hit an unexpected error." } };
   }
-  if (error.code === "agent_not_found" || error.code === "pane_not_found") return { latest_line: null };
+  if (isPaneGone(error)) return { latest_line: null };
   return { latest_line: null, latest_line_error: { code: error.code, message: error.message } };
 }
 
@@ -87,7 +87,7 @@ export function createRoster(herdr: Pick<Herdr, "list" | "panes" | "workspaces" 
   const shellReads = new Map<string, Read>();
   let tabList: { at: number; tabs: Tab[] } | null = null;
 
-  const isFresh = (read: Read) => now() - read.at < READ_REUSE_MS;
+  const isFresh = (read: { at: number }) => now() - read.at < READ_REUSE_MS;
 
   function stamp<T extends Agent>(agent: T): T {
     const at = now();
@@ -111,18 +111,21 @@ export function createRoster(herdr: Pick<Herdr, "list" | "panes" | "workspaces" 
   async function agentLine(agent: Agent): Promise<AgentLine> {
     const state = stateOf(agent);
     const cached = agentReads.get(agent.pane_id);
-    if (cached && canReuse(cached, agent)) return { latest_line: cached.line, waiting: cached.waiting, paused: cached.paused };
+    if (cached && canReuse(cached, agent)) return cached.read;
     const at = now();
     try {
       const text = await herdr.readStyled(agent.pane_id, kindOf(agent.agent));
-      const read = readLook(text);
-      const line = read.line;
+      const look = readLook(text);
       const subagents = showsSubagents(agent);
-      const waiting = read.waiting && subagents;
-      const confirmed = subagents && agent.agent_status === "working" && read.unlisted ? pausedInStore?.(agent, text) : null;
-      const paused = !subagents ? null : (read.paused ?? (confirmed ? { names: confirmed } : null));
-      agentReads.set(agent.pane_id, { ...state, at, line, waiting, paused });
-      return { latest_line: line, waiting, paused };
+      const confirmed = subagents && agent.agent_status === "working" && look.unlisted ? pausedInStore?.(agent, text) : null;
+      const read: AgentLine = {
+        latest_line: look.line,
+        ...(look.question !== null && { question: look.question }),
+        waiting: look.waiting && subagents,
+        paused: !subagents ? null : (look.paused ?? (confirmed ? { names: confirmed } : null)),
+      };
+      agentReads.set(agent.pane_id, { ...state, at, read });
+      return read;
     } catch (error) {
       agentReads.delete(agent.pane_id);
       return { ...failedRead(error), waiting: false, paused: null };

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { EVENTS_PATH, createLiveStream, freshnessText } from "../web/live.js";
+import { EVENTS_PATH, createLiveStream } from "../web/live.js";
 import { CLOSED, CONNECTING, FakeSource } from "./support/event-source";
 
 function setup(reopenMs = 20) {
@@ -113,10 +113,4 @@ test("a hidden page closes the stream (and polls nothing while hidden); shown ag
   stream.stop();
   await Bun.sleep(60);
   expect(sources).toHaveLength(2);
-});
-
-test("the freshness line says Live while streaming, and the source and time while polling", () => {
-  expect(freshnessText({ streaming: true, sample: false, time: "14:05" })).toBe("Live");
-  expect(freshnessText({ streaming: false, sample: false, time: "14:05" })).toBe("Live · 14:05");
-  expect(freshnessText({ streaming: false, sample: true, time: "14:05" })).toBe("Sample data · 14:05");
 });

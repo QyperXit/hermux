@@ -1,5 +1,5 @@
 import { describeError } from "./api.js";
-import { activityLinePanes, homeLists, missingActivityLines, recordFirstSight } from "./home.js";
+import { recordFirstSight } from "./home.js";
 import { createLiveStream } from "./live.js";
 import { serialPoll } from "./poll.js";
 import { retryingText, terminalOfAgent } from "./terminals.js";
@@ -15,24 +15,23 @@ import { retryingText, terminalOfAgent } from "./terminals.js";
  * @typedef {import("./live.js").ChangedTerminal} ChangedTerminal
  * @typedef {import("./live.js").StreamEvent} StreamEvent
  * @typedef {{ name: "home" | "all", paneId?: undefined } | { name: "agent", paneId: string }} Route
- * @typedef {{ setInterval: (run: () => void, ms: number) => unknown, now: () => number }} Timers
+ * @typedef {{ setInterval: (run: () => void, ms: number) => unknown }} Timers
  * @typedef {"screen" | "output"} Change what the page redraws: the screen, or the Live screen alone
  */
 
 /**
- * @typedef {{ ids: string[], lines: Map<string, Pick<Terminal, "latest_line" | "latest_line_error">> }} Listing
+ * @typedef {{ ids: string[], lines: Map<string, Pick<Terminal, "latest_line" | "question" | "latest_line_error">> }} Listing
  */
 
 /**
  * @typedef {object} Snapshot
  * @property {Route} route
- * @property {boolean} streaming
  * @property {boolean} loaded
- * @property {number} updatedAt
  * @property {RequestError | null} listError
  * @property {Agent[]} agents
  * @property {Terminal[]} terminals
  * @property {boolean} terminalsLoaded
+ * @property {RequestError | null} terminalsError why the last look at the open screen's terminals failed
  * @property {Terminal | null} terminal
  * @property {{ gone?: true, error?: string } | null} missing
  * @property {Workspace | null} workspace
@@ -70,6 +69,7 @@ function agentOf(terminal) {
   if (typeof terminal.completion_seq === "number") agent.completion_seq = terminal.completion_seq;
   if (typeof terminal.since === "number") agent.since = terminal.since;
   if (terminal.latest_line !== undefined) agent.latest_line = terminal.latest_line;
+  if (terminal.question !== undefined) agent.question = terminal.question;
   if (terminal.latest_line_error) agent.latest_line_error = terminal.latest_line_error;
   return agent;
 }
@@ -91,10 +91,7 @@ export function createSession({ client, openStream, timers, opened }) {
   let workspace = null;
   /** @type {Route} */
   let route = { name: "home" };
-  /** @type {string[]} */
-  let linePanes = [];
   let loaded = false;
-  let updatedAt = 0;
   /** @type {RequestError | null} */
   let listError = null;
   let terminalsLoaded = false;
@@ -128,10 +125,10 @@ export function createSession({ client, openStream, timers, opened }) {
    */
   function remember(rows, merge = (pane) => pane) {
     const listing = emptyListing();
-    for (const { latest_line, latest_line_error, ...pane } of rows) {
+    for (const { latest_line, question, latest_line_error, ...pane } of rows) {
       panes.set(pane.pane_id, merge(pane));
       listing.ids.push(pane.pane_id);
-      listing.lines.set(pane.pane_id, { ...(latest_line !== undefined ? { latest_line } : {}), ...(latest_line_error ? { latest_line_error } : {}) });
+      listing.lines.set(pane.pane_id, { ...(latest_line !== undefined ? { latest_line } : {}), ...(question !== undefined ? { question } : {}), ...(latest_line_error ? { latest_line_error } : {}) });
     }
     return listing;
   }
@@ -178,28 +175,24 @@ export function createSession({ client, openStream, timers, opened }) {
     return null;
   }
 
+  // The agent list's line and question are from before the change, so they go:
+  // home would show them as what the agent now asks.
   /** @param {ChangedTerminal[]} changes */
   function takeStatuses(changes) {
     for (const change of changes) {
       const pane = panes.get(change.pane_id);
-      if (pane && pane.status !== null) panes.set(change.pane_id, { ...pane, status: change.agent_status });
+      if (!pane || pane.status === null || pane.status === change.agent_status) continue;
+      panes.set(change.pane_id, { ...pane, status: change.agent_status });
+      agentList.lines.delete(change.pane_id);
     }
   }
 
   async function refreshListNow() {
     try {
-      let agents = await client.listAgents(linePanes);
+      const agents = await client.listAgents();
       recordFirstSight(opened, agents);
-      let home = homeLists(agents, opened);
-      if (missingActivityLines(home)) {
-        agents = await client.listAgents(activityLinePanes(home));
-        recordFirstSight(opened, agents);
-        home = homeLists(agents, opened);
-      }
       rememberAgents(agents);
-      linePanes = activityLinePanes(home);
       loaded = true;
-      updatedAt = timers.now();
       listError = null;
     } catch (error) {
       listError = describeError(error);
@@ -442,13 +435,12 @@ export function createSession({ client, openStream, timers, opened }) {
       const terminal = openTerminal();
       return {
         route,
-        streaming,
         loaded,
-        updatedAt,
         listError,
         agents: terminalsOf(agentList).map(agentOf),
         terminals: terminalsOf(allList),
         terminalsLoaded,
+        terminalsError: lookupError,
         terminal,
         missing: terminal || route.name !== "agent" ? null : missingHeader(),
         workspace: workspace && { id: workspace.id, label: workspace.label, terminals: terminalsOf(workspace) },

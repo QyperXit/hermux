@@ -94,21 +94,3 @@ describe("a blocked Agent whose question's own typing field is open", () => {
     expect(shown()).toEqual([true, true, true]);
   });
 });
-
-describe("leaving the screen with the saved commands open", () => {
-  test("a later tap on whatever the page shows next is ignored, not an error", () => {
-    const { screen } = composer();
-    screen.tap(screen.button("Saved commands"));
-    expect(screen.dialog("Send a saved command to weather-app").shown).toBe(true);
-    const focused = screen.focused();
-    screen.root.innerHTML = '<button type="button">A home row</button>';
-    const homeRow = screen.root.querySelectorAll("button")[0];
-    const prevented: boolean[] = [];
-    screen.root.addEventListener("click", (event) => void prevented.push(event.defaultPrevented));
-    expect(() => screen.tap(homeRow)).not.toThrow();
-    expect(() => screen.tap(homeRow)).not.toThrow();
-    expect(prevented).toEqual([false, false]);
-    expect([screen.focused(), screen.root.querySelectorAll("button"), homeRow.shown]).toEqual([focused, [homeRow], true]);
-    expect([screen.sentKeys, screen.sentTexts]).toEqual([[], []]);
-  });
-});

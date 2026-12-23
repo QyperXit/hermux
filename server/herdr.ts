@@ -86,6 +86,28 @@ export class HerdrError extends Error {
   }
 }
 
+// The pane or its agent has simply gone, which is no fault of herdr's.
+export const isPaneGone = (error: HerdrError) => error.code === "agent_not_found" || error.code === "pane_not_found";
+
+// Logs what went wrong in reads of herdr nobody is waiting for: a failure of
+// herdr itself once, then not again until `worked` says herdr answered.
+export function createFailureLog(what: string) {
+  let failing = false;
+  return {
+    worked() {
+      failing = false;
+    },
+    failed(error: unknown) {
+      if (!(error instanceof HerdrError)) {
+        console.error(error);
+      } else if (!failing && !isPaneGone(error)) {
+        failing = true;
+        console.error(`${what} (${error.message}).`);
+      }
+    },
+  };
+}
+
 export const tooBig = (what: string, maxBytes: number) => new HerdrError("payload_too_large", `That ${what} is over ${maxBytes / (1024 * 1024)} MB.`);
 
 const blockedError = (paneId: string) => new HerdrError("agent_blocked", `agent ${paneId} is blocked and requires interactive input`);

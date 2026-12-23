@@ -20,7 +20,7 @@
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, chmodSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { allAgents, homeLists, memoryStorage, recordFirstSight, recordOpened } from "../../web/home.js";
+import { homeLists, memoryStorage, recordFirstSight, recordOpened } from "../../web/home.js";
 import { RECENT_IDLE_READS } from "../../web/activity.js";
 import { LATEST_LINE_STATUSES } from "../../server/roster";
 import { agentOf, check, guard, herdr, herdrBin, results, sleep, tabIds } from "./shared";
@@ -188,18 +188,6 @@ try {
       agents.every((a) => read.includes(a) === "latest_line" in a),
     { read: read.length, idle: agents.length - active.length, lines: read.map((a) => `${a.pane_id}: ${a.latest_line}`) },
   );
-  const ordered = allAgents(agents) as typeof agents;
-  const seqOf = (a: (typeof agents)[number]) => a.state_change_seq ?? -Infinity;
-  const newestFirst = (rows: typeof agents) => rows.every((a, i) => i === 0 || seqOf(rows[i - 1]) >= seqOf(a));
-  const blockedCount = agents.filter((a) => a.agent_status === "blocked").length;
-  check(
-    "#/all lists every agent, blocked first, then newest state_change_seq first",
-    ordered.length === live.length &&
-      ordered.slice(0, blockedCount).every((a) => a.agent_status === "blocked") &&
-      newestFirst(ordered.slice(0, blockedCount)) &&
-      newestFirst(ordered.slice(blockedCount)),
-    ordered.map((a) => `${a.pane_id}:${a.agent_status}:${a.state_change_seq}`),
-  );
 
   // Each key name is accepted and arrives as these bytes. ctrl+x,
   // f5 and shift+tab are keys the picker adds (f5 stands in for PgUp, which
@@ -365,18 +353,15 @@ try {
     open(stopped.a);
     recordFirstSight(storage, stopped.agents);
     const home = homeLists(stopped.agents, storage);
-    const rows = home.activity as { agent: Listed; older: boolean }[];
-    const stoppedRows = rows.filter((row) => !["working", "unknown"].includes(row.agent.agent_status));
-    const row = rows.find((r) => r.agent.pane_id === pane);
+    const [row] = home.idle as Listed[];
     check(
-      "atomic: an agent that just stopped is the top stopped row of Activity, at full strength, with its line and a true time",
+      "atomic: an agent that just stopped is home's first idle row, with its line and a true time",
       !home.finished.some((a: Listed) => a.pane_id === pane) &&
-        stoppedRows[0]?.agent.pane_id === pane &&
-        row?.older === false &&
-        row.agent.latest_line === "Release notes written." &&
-        typeof row.agent.since === "number" &&
-        row.agent.since >= stoppedAt - 1_000,
-      { status: stopped.a?.agent_status, seq: stopped.a?.state_change_seq, activity: rows.map((r) => `${r.agent.pane_id}:${r.agent.agent_status}:${r.agent.state_change_seq}${r.older ? ":older" : ""}`) },
+        row?.pane_id === pane &&
+        row.latest_line === "Release notes written." &&
+        typeof row.since === "number" &&
+        row.since >= stoppedAt - 1_000,
+      { status: stopped.a?.agent_status, seq: stopped.a?.state_change_seq, idle: home.idle.map((a) => `${a.pane_id}:${a.agent_status}:${a.state_change_seq}`) },
     );
 
     const inUse = memoryStorage();

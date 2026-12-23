@@ -1,4 +1,4 @@
-import { FULL_ROWS, RECENT_ROWS, seqOf } from "./activity.js";
+import { RECENT_ROWS, seqOf } from "./activity.js";
 
 /**
  * @typedef {import("./types.js").Agent} Agent
@@ -102,68 +102,30 @@ function isFinished(agent, storage) {
  */
 const newestFirst = (agents) => [...agents].sort((a, b) => seqOf(b) - seqOf(a));
 
+const STATES = new Set(["blocked", "working", "paused", "idle"]);
+
 /**
+ * The state an agent's mark shows: "done" until you open it here, and "idle"
+ * after; a status the page doesn't know is unclear.
+ * @param {Agent} agent
+ * @param {OpenedStore} storage
+ */
+export function agentState(agent, storage) {
+  const status = agent.agent_status;
+  if (status === "done" || status === "idle") return isFinished(agent, storage) ? "done" : "idle";
+  return STATES.has(status) ? status : "unknown";
+}
+
+/**
+ * Home's agents by state, each newest first; of the idle ones, only the most
+ * recently active.
  * @param {Agent[]} agents
  * @param {OpenedStore} storage
  */
 export function homeLists(agents, storage) {
-  /** @param {string[]} statuses */
-  const is = (...statuses) => (/** @type {Agent} */ agent) => statuses.includes(agent.agent_status);
-  const blocked = newestFirst(agents.filter(is("blocked")));
-  const finished = newestFirst(agents.filter((agent) => is("done", "idle")(agent) && isFinished(agent, storage)));
-  const working = newestFirst(agents.filter(is("working", "unknown")));
-  const paused = newestFirst(agents.filter(is("paused")));
-  const shown = new Set([...blocked, ...finished, ...working, ...paused]);
-  const recent = newestFirst(agents.filter((agent) => !shown.has(agent))).slice(0, RECENT_ROWS);
-  const older = new Set(recent.slice(FULL_ROWS));
-  const inActivity = new Set([...working, ...paused, ...recent]);
-  const activity = newestFirst(agents.filter((agent) => inActivity.has(agent))).map((agent) => ({ agent, older: older.has(agent) }));
-  return {
-    blocked,
-    finished,
-    working,
-    activity,
-    olderCount: agents.length - blocked.length - finished.length - activity.length,
-  };
+  /** @param {string} state */
+  const of = (state) => newestFirst(agents.filter((agent) => agentState(agent, storage) === state));
+  return { blocked: of("blocked"), finished: of("done"), paused: of("paused"), working: of("working"), unclear: of("unknown"), idle: of("idle").slice(0, RECENT_ROWS) };
 }
 
 /** @typedef {ReturnType<typeof homeLists>} Home */
-
-/** @param {Home} home */
-const idleActivity = (home) => home.activity.filter(({ agent }) => agent.agent_status === "idle").map(({ agent }) => agent);
-
-/** @param {Home} home */
-export const activityLinePanes = (home) => idleActivity(home).map((agent) => agent.pane_id);
-
-/** @param {Home} home */
-export const missingActivityLines = (home) => idleActivity(home).some((agent) => !("latest_line" in agent));
-
-/** @param {number} count */
-export function olderKeyLabel(count) {
-  return `${count} more older sessions`;
-}
-
-/** @param {Agent[]} agents */
-export function allAgents(agents) {
-  return newestFirst(agents).sort((a, b) => Number(b.agent_status === "blocked") - Number(a.agent_status === "blocked"));
-}
-
-/** @param {Home["activity"]} activity */
-const pausedCount = (activity) => activity.filter(({ agent }) => agent.agent_status === "paused").length;
-
-/** @param {Pick<Home, "blocked" | "finished" | "working"> & Partial<Pick<Home, "activity">>} home */
-export function summaryLine({ blocked, finished, working, activity = [] }) {
-  const paused = pausedCount(activity);
-  const parts = [blocked.length ? `${blocked.length} need${blocked.length === 1 ? "s" : ""} you` : "Nothing needs you"];
-  if (finished.length) parts.push(`${finished.length} finished`);
-  if (working.length) parts.push(`${working.length} working`);
-  if (paused) parts.push(`${paused} paused`);
-  return parts.join(" · ");
-}
-
-/** @param {Pick<Home, "working"> & Partial<Pick<Home, "activity">>} home */
-export function calmLine({ working, activity = [] }) {
-  const paused = pausedCount(activity);
-  const parts = [...(working.length ? [`${working.length} working`] : []), ...(paused ? [`${paused} paused`] : [])];
-  return parts.length ? `Nothing new. ${parts.join(" · ")}.` : "Nothing new.";
-}

@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import type { LiveEvent } from "../server/events";
 import { createHerdr } from "../server/herdr";
 import { createNeedsYou } from "../server/needs-you";
@@ -8,6 +8,7 @@ import type { Payload } from "../server/push";
 import { createRoster } from "../server/roster";
 import { makeFakeHerdr, type FakeAgent, type FakeConfig } from "./fake-herdr";
 import { until } from "./support/fake-events";
+import { herdrError } from "./support/http";
 import { addEntries, bumpLastSeq, makeStore, type Entry } from "./support/session-store";
 import { FOOTER } from "./support/screens";
 import * as A10 from "./support/atomic-01010";
@@ -62,11 +63,11 @@ describe.concurrent("the agent list, terminals and the notifier's look", () => {
     const { herdr } = herdrWith({ agents: [agent(SHED, "working"), agent(QUIET, "working", { tab_id: "w9:t1" })], workspaces: [{ workspace_id: "w8", label: "garden" }], outputs: { [SHED]: WAITING_SCREEN, [QUIET]: SHOWN_WORKING_SCREEN } });
     const roster = createRoster(herdr, () => 1_000);
     const agents = await roster.agents([]);
-    expect(agents.map((row) => [row.pane_id, row.agent_status, row.latest_line])).toEqual([
-      [SHED, "blocked", "asker needs you: Which roof should the shed get?"],
-      [QUIET, "working", "∀ Wait(task-1-1-1)"],
+    expect(agents.map((row) => [row.pane_id, row.agent_status, row.latest_line, row.question])).toEqual([
+      [SHED, "blocked", "asker needs you: Which roof should the shed get?", "Which roof should the shed get?"],
+      [QUIET, "working", "∀ Wait(task-1-1-1)", undefined],
     ]);
-    expect((await roster.terminal(SHED))?.status).toBe("blocked");
+    expect(await roster.terminal(SHED)).toMatchObject({ status: "blocked", question: "Which roof should the shed get?" });
     expect((await roster.terminals([])).map((row) => [row.pane_id, row.status])).toEqual([
       [SHED, "blocked"],
       [QUIET, "working"],
@@ -169,6 +170,27 @@ describe("the event stream", () => {
     events.push({ type: "live", live: false });
     await needsYou.look();
     expect(fake.calls()).toEqual([]);
+  });
+
+  test("a herdr that keeps failing is logged once, with its reason, and again only after a look that worked", async () => {
+    const config: FakeConfig = { agents: [agent(SHED, "working")], outputs: { [SHED]: WAITING_SCREEN } };
+    const { needsYou, fake } = await setup(config);
+    const failing = (message: string) => fake.setConfig({ ...config, answers: { list: herdrError("server_unreachable", message) } });
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      failing("herdr server not running");
+      await needsYou.look();
+      await needsYou.look();
+      expect(errors.mock.calls).toEqual([[expect.stringContaining("herdr server not running")]]);
+      fake.setConfig(config);
+      await needsYou.look();
+      failing("herdr stopped again");
+      await needsYou.look();
+      await needsYou.look();
+      expect(errors.mock.calls.slice(1)).toEqual([[expect.stringContaining("herdr stopped again")]]);
+    } finally {
+      errors.mockRestore();
+    }
   });
 });
 

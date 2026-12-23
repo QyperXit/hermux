@@ -16,6 +16,8 @@ export type Terminal = {
   completion_seq?: unknown;
   since?: unknown;
   latest_line?: string | null;
+  // What the agent's screen asks you, when it shows a question.
+  question?: string;
   latest_line_error?: { code: string; message: string };
 };
 

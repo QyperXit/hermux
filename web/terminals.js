@@ -22,6 +22,12 @@ export const STATE_WORDS = {
   unknown: "Unclear",
 };
 
+/** @type {Record<string, string>} */
+const MARK_WORDS = { ...STATE_WORDS, done: "Finished", shell: "Shell" };
+
+/** @param {string} state one of `agentState`'s, or "shell" */
+export const markHtml = (state) => `<span class="mark mark-${state}" role="img" aria-label="${MARK_WORDS[state]}">${icon(`i-mark-${state}`)}</span>`;
+
 /** @param {{ kind: string }} terminal */
 export const isShell = (terminal) => terminal.kind === SHELL;
 
@@ -42,6 +48,7 @@ export function terminalOfAgent(agent) {
     ...(agent.completion_seq !== undefined ? { completion_seq: agent.completion_seq } : {}),
     ...(agent.since !== undefined ? { since: agent.since } : {}),
     ...(agent.latest_line !== undefined ? { latest_line: agent.latest_line } : {}),
+    ...(agent.question !== undefined ? { question: agent.question } : {}),
     ...(agent.latest_line_error !== undefined ? { latest_line_error: agent.latest_line_error } : {}),
   };
 }
@@ -72,6 +79,34 @@ export function terminalName(terminal) {
   const label = (terminal.tab?.label ?? "").trim();
   const number = label || terminal.tab?.number;
   return number ? `tab ${number}` : terminal.pane_id;
+}
+
+/**
+ * For each of `terminals`, the shortest name none of the others shows: its
+ * session or its tab's own name, else its entry in `places`, else its tab's
+ * number, else its pane ID.
+ * @param {Pick<Terminal, "pane_id" | "kind" | "cwd" | "title" | "tab">[]} terminals
+ * @param {string[]} [places]
+ * @returns {string[]}
+ */
+export function tellApart(terminals, places = []) {
+  const names = terminals.map((terminal, i) => {
+    const own = tabName(terminal.tab);
+    const number = own ? null : terminal.tab?.label?.trim();
+    return [
+      ...[describeTerminal(terminal).session, own].filter((name) => name !== null).sort((a, b) => a.length - b.length),
+      places[i],
+      String(number || (terminal.tab?.number ?? "")),
+      terminal.pane_id,
+    ].filter(Boolean);
+  });
+  const at = names.map(() => 0);
+  for (;;) {
+    const shown = names.map((each, i) => each[at[i]]);
+    const shared = shown.flatMap((name, i) => (shown.indexOf(name) !== shown.lastIndexOf(name) && at[i] < names[i].length - 1 ? [i] : []));
+    if (!shared.length) return shown;
+    for (const i of shared) at[i]++;
+  }
 }
 
 /**
@@ -158,7 +193,7 @@ export function sheetRowsHtml(rows, hrefFor) {
         ${mark}
         <span class="pane-text">
           <span class="pane-head"><span class="pane-name" title="${escapeHtml(row.pane_id)}">${escapeHtml(row.name)}</span>${row.kind ? ` <small class="pane-kind">${escapeHtml(row.kind)}</small>` : ""}</span>
-          ${row.line ? `<span class="pane-line">${escapeHtml(row.line)}</span>` : row.error ? quietLineHtml(row.error) : ""}
+          ${row.line ? `<span class="pane-line">${escapeHtml(row.line)}</span>` : row.error ? `<span class="row-meta">${escapeHtml(row.error)}</span>` : ""}
         </span>
         ${row.here ? `<span class="pane-end">here</span>` : icon("i-chevron", "pane-end")}
       </a></li>`;
@@ -172,27 +207,6 @@ export function lineErrorText(row) {
   if (!error) return "";
   const why = error.code === "server_error" ? "The server hit an unexpected error." : errorMessage(error.code, error.message);
   return `Couldn't read its latest line. ${why}`;
-}
-
-/** @param {string} text */
-export const quietLineHtml = (text) => `<span class="row-meta">${escapeHtml(text)}</span>`;
-
-/** @param {{ latest_line_error?: LineError }} row */
-export const lineErrorHtml = (row) => {
-  const text = lineErrorText(row);
-  return text ? quietLineHtml(text) : "";
-};
-
-/** @param {Terminal[]} terminals */
-export const shellTerminals = (terminals) => terminals.filter(isShell);
-
-/**
- * @param {number} agents
- * @param {number} shells
- */
-export function allCountLine(agents, shells) {
-  const parts = [`${agents} agent${agents === 1 ? "" : "s"}`, `${shells} shell${shells === 1 ? "" : "s"}`];
-  return `${parts.join(" · ")} · newest first`;
 }
 
 const SWIPE_CLOSE_PX = 72;

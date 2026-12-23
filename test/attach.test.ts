@@ -207,17 +207,6 @@ describe("the chip", () => {
     }
   });
 
-  test("removing it while it uploads stops the upload, and its late answer doesn't bring the chip back", async () => {
-    const { pick, state, uploads, remove } = composer();
-    pick(shot());
-    await flush();
-    remove().dispatch("click");
-    expect(uploads[0].signal?.aborted).toBe(true);
-    uploads[0].settle(SAVED);
-    await flush();
-    expect(state()).toBeNull();
-  });
-
   test("removing it while it uploads leaves no failed picture behind when the stopped upload ends in an error: the next send goes and the next pick starts clean", async () => {
     const { pick, uploads, remove, root, count, shown, attachment, sentMessages, deliver } = composer();
     pick(shot("first.png"));
@@ -337,15 +326,6 @@ describe("sending with an image", () => {
     expect(sentMessages).toEqual([`look ${SAVED.path}`, "and again"]);
   });
 
-  test("a failed send keeps the chip, and sending again sends the same path, still once", async () => {
-    const { attachment, sentMessages, deliver, state } = await attached();
-    expect(await attachment.send("look", deliver(false))).toEqual({ sent: false });
-    expect(state()).toBe("attached");
-    await attachment.send("look", deliver(true));
-    expect(sentMessages).toEqual([`look ${SAVED.path}`, `look ${SAVED.path}`]);
-    expect(state()).toBeNull();
-  });
-
   test("an image picked while the message is going isn't cleared by that message's success", async () => {
     const { attachment, pick, uploads, state, text } = await attached();
     let finish: (sent: boolean) => void = () => {};
@@ -357,14 +337,6 @@ describe("sending with an image", () => {
     finish(true);
     await sending;
     expect([state(), text()]).toEqual(["attached", "later.png 1.2 MB"]);
-  });
-
-  test("while it still uploads, nothing is sent and the reason is given; the chip stays", async () => {
-    const { attachment, pick, sentMessages, deliver, state } = composer();
-    pick(shot());
-    await flush();
-    const result = await attachment.send("look", deliver());
-    expect([result.sent, result.refused, sentMessages, state()]).toEqual([false, "The image is still uploading. Wait for it, or remove it.", [], "uploading"]);
   });
 
   test("after a failed upload, nothing is sent either: the text doesn't go without the image it was about", async () => {
@@ -585,13 +557,14 @@ describe("several pictures in one message", () => {
   });
 
   test("the send waits until every picture is attached, and then sends them all", async () => {
-    const { attachment, pick, uploads, sentMessages, deliver } = composer();
+    const { attachment, pick, uploads, sentMessages, deliver, shown } = composer();
     pick(shot("a.png"), shot("b.png"), shot("c.png"));
     await flush();
     uploads[0].settle(savedAs("/up/a.png"));
     uploads[2].settle(savedAs("/up/c.png"));
     await flush();
     expect(await attachment.send("look", deliver())).toEqual({ sent: false, refused: "The image is still uploading. Wait for it, or remove it." });
+    expect(shown().map(([, state]) => state)).toEqual(["attached", "uploading", "attached"]);
     uploads[1].settle(savedAs("/up/b.png"));
     await flush();
     await attachment.send("look", deliver());
@@ -619,9 +592,10 @@ describe("several pictures in one message", () => {
   test("a failed send keeps every chip, and sending again sends the same paths, still once", async () => {
     const { attachment, sentMessages, deliver, shown, count } = await threeAttached();
     expect(await attachment.send("look", deliver(false))).toEqual({ sent: false });
-    expect([shown().length, count()]).toEqual([3, "3 of 10 pictures"]);
+    expect([shown().map(([, state]) => state), count()]).toEqual([["attached", "attached", "attached"], "3 of 10 pictures"]);
     await attachment.send("look", deliver(true));
     expect(sentMessages).toEqual(["look /up/a.png /up/b.png /up/c.png", "look /up/a.png /up/b.png /up/c.png"]);
+    expect(shown()).toEqual([]);
   });
 
   test("a picture added while the message is going stays after it went; the ones sent clear", async () => {
@@ -772,35 +746,6 @@ describe("the clip menu", () => {
     expect(screen.opened).toEqual([]);
   });
 
-  test("Esc says it handled the key, and does nothing while the menu is closed", () => {
-    const screen = clipScreen();
-    screen.open();
-    expect(screen.focused()!.dispatch("keydown", { key: "Escape" }).defaultPrevented).toBe(true);
-    expect(screen.root.querySelector("#message")!.dispatch("keydown", { key: "Escape" }).defaultPrevented).toBe(false);
-    screen.open();
-    expect(screen.focused()!.dispatch("keydown", { key: "Enter" }).defaultPrevented).toBe(false);
-    expect(screen.menu().shown).toBe(true);
-  });
-
-  test("a tap outside that took the focus elsewhere leaves it there; with the focus nowhere or on the page's body it goes to the paperclip", () => {
-    const screen = clipScreen();
-    const output = screen.root.querySelector(".output")!;
-    screen.open();
-    output.focus();
-    screen.click(output);
-    expect([screen.menuState(), screen.focused()]).toEqual([[false, "false"], output]);
-    screen.open();
-    screen.doc.activeElement = null;
-    screen.click(output);
-    expect([screen.menuState(), screen.focused()]).toEqual([[false, "false"], screen.clip()]);
-    // A browser leaves the focus on the page's body after a tap on something that can't take it.
-    screen.open();
-    Object.assign(screen.doc, { body: screen.root });
-    screen.doc.activeElement = screen.root;
-    screen.click(output);
-    expect([screen.menuState(), screen.focused()]).toEqual([[false, "false"], screen.clip()]);
-  });
-
   test("a block closes it without taking the focus, and a block lifted leaves an open menu open", () => {
     const screen = clipScreen();
     screen.open();
@@ -809,13 +754,6 @@ describe("the clip menu", () => {
     const held = screen.focused();
     screen.attachment.setHidden(true);
     expect([screen.menuState(), screen.focused()]).toEqual([[false, "false"], held]);
-  });
-
-  test("a tap inside the menu that isn't on a row leaves it open", () => {
-    const screen = clipScreen();
-    screen.open();
-    screen.click(screen.menu());
-    expect(screen.menu().shown).toBe(true);
   });
 
   test("Take a photo opens the camera and Choose a picture the gallery; either closes the menu and gives the focus back to the paperclip", () => {

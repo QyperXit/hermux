@@ -21,6 +21,8 @@ describe.concurrent("access control", () => {
     ["GET", "/api/workspaces/w9/terminals"],
     ["GET", paneRoute(PI, "output")],
     ["GET", paneRoute(PI, "history")],
+    ["GET", paneRoute(SHELL_PANE, "output")],
+    ["GET", paneRoute(SHELL_PANE, "history")],
     ["POST", paneRoute(PI, "prompt"), { text: "hi", kind: "pi" }],
     ["POST", paneRoute(PI, "keys"), { keys: ["enter"], kind: "pi" }],
     ["POST", paneRoute(SHELL_PANE, "prompt"), { text: "id", kind: "shell" }],
@@ -147,9 +149,9 @@ describe.concurrent("cross-site requests", () => {
     [paneRoute(SHELL_PANE, "keys"), { keys: ["ctrl+c"], kind: "shell" }],
   ];
 
-  test("a POST with no Content-Type, or a type that only starts like JSON, is 415 before herdr runs", async () => {
+  test("a POST with no Content-Type, a plain-text one or a type that only looks like JSON is 415 before herdr runs", async () => {
     const { request, calls } = setup();
-    for (const contentType of [null, "", "application/jsonp", "application/json-seq", "application/json+x", "text/json", "application/x-json"]) {
+    for (const contentType of [null, "", "text/plain", "application/jsonp", "application/json-seq", "application/json+x", "text/json", "application/x-json"]) {
       for (const [path, body] of posts) {
         const response = await request("POST", path, { body, contentType });
         expect([contentType, path, response.status, (await response.json()).error.code]).toEqual([contentType, path, 415, "unsupported_media_type"]);

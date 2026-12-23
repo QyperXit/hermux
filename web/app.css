@@ -35,6 +35,9 @@
   --signal: light-dark(#e2560f, #cf5418);
   --signal-hi: light-dark(#ffa266, #f08a4b);
   --signal-shade: rgb(226 86 15 / 0.45);
+  --asking: light-dark(#f6dccb, #33231a);
+  --mark: light-dark(#d64f0b, #e0662a);
+  --mark-ink: #170c05;
   --lamp-off: light-dark(#d6d1c7, #393834);
   --lamp-off-shade: light-dark(rgb(60 50 30 / 0.22), rgb(0 0 0 / 0.5));
   --scrim: light-dark(rgb(18 18 17 / 0.28), rgb(0 0 0 / 0.5));
@@ -222,53 +225,376 @@ button {
   }
 }
 
-.masthead {
-  padding: calc(var(--gutter) + env(safe-area-inset-top)) var(--gutter) var(--unit);
+.mark {
+  display: inline-grid;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  color: var(--ink);
 }
 
-.masthead-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0 12px;
-  min-height: 40px;
+.mark .icon {
+  width: 100%;
+  height: 100%;
+  fill: currentColor;
+  stroke: none;
 }
 
-.lamp-master {
-  --size: 16px;
+.mark-blocked {
+  color: var(--mark);
 }
 
-.masthead-title {
-  font-size: var(--text-xl);
-  font-weight: 650;
-  letter-spacing: -0.01em;
-  flex: 1;
-}
-
-.freshness {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--text-s);
+.mark-idle,
+.mark-shell {
   color: var(--ink-soft);
 }
 
-.freshness.is-offline {
-  order: 1;
-  flex-basis: 100%;
-  align-items: start;
-  margin-left: 28px;
-  color: var(--ink);
+.mark-working .icon {
+  animation: pulse 2.8s ease-in-out infinite;
+}
+
+.is-stale .mark-working .icon {
+  animation: none;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.35;
+    transform: scale(0.72);
+  }
+}
+
+/* clip, not hidden: a row gliding in from below mustn't lengthen the page, and
+   the dock and the header still stick to the screen. */
+.app[data-screen="home"],
+.app[data-screen="all"] {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  overflow: clip;
+}
+
+.app[data-screen="home"] :focus-visible,
+.app[data-screen="all"] :focus-visible {
+  outline-offset: -3px;
+}
+
+.offline {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: var(--key);
+  padding: var(--unit) 24px;
   font-weight: 600;
 }
 
-.freshness.is-offline .icon {
+.app[data-screen="all"] .offline {
+  padding-inline: 20px;
+  border-bottom: 1px solid var(--rule);
+}
+
+.list {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+.empty {
+  padding: calc(var(--unit) * 3) 24px;
+  color: var(--ink-soft);
+}
+
+.hero,
+.asking {
+  position: relative;
+  background: var(--asking);
+  isolation: isolate;
+}
+
+/* The glow of an agent that has just come to need you (motion.js). */
+.hero::after,
+.asking::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: var(--mark);
+  opacity: 0;
+}
+
+.hero:active,
+.asking:active {
+  filter: brightness(1.08);
+}
+
+.hero {
+  --big: 50px;
+  --middle: 32px;
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+  min-height: 220px;
+  padding: 16px 24px 24px;
+}
+
+.hero:has(~ .asking) {
+  --big: 36px;
+  --middle: 26px;
+}
+
+.hero-name {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  font-size: 19px;
+  font-weight: 600;
+}
+
+.hero-name .mark {
+  width: 24px;
+  height: 24px;
   margin-top: 2px;
 }
 
-.freshness .icon {
+.hero-name .name {
+  flex-wrap: wrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.hero-ask,
+.asking-text {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+}
+
+.hero-ask {
+  margin: 20px 0 24px;
+  font-size: var(--text-xl);
+  font-weight: 600;
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+  -webkit-line-clamp: 9;
+  line-clamp: 9;
+}
+
+.hero-ask[data-size="middle"] {
+  font-size: var(--middle);
+  line-height: 1.12;
+  letter-spacing: -0.025em;
+}
+
+.hero-ask[data-size="big"] {
+  font-size: var(--big);
+  line-height: 1.04;
+  letter-spacing: -0.025em;
+}
+
+.hero-go {
+  display: grid;
+  flex: none;
+  place-items: center;
+  align-self: flex-end;
+  width: 64px;
+  height: 64px;
+  margin-top: auto;
+  border-radius: 50%;
+  background: var(--mark);
+  color: var(--mark-ink);
+}
+
+.hero-go .icon {
+  width: 28px;
+  height: 28px;
+  stroke-width: 2.2;
+}
+
+.asking {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 0 14px;
+  min-height: 68px;
+  padding: 10px 24px;
+  border-top: 1px solid var(--rule);
+  font-size: var(--text-l);
+  font-weight: 600;
+}
+
+.asking .mark {
+  width: 18px;
+  height: 18px;
+}
+
+.asking-text {
+  grid-column: 2;
+  font-size: var(--text-m);
+  font-weight: 450;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+}
+
+.calm {
+  display: flex;
+  flex: 1 0 auto;
+  align-items: end;
+  min-height: 160px;
+  padding: 16px 24px 24px;
+  font-size: 28px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--ink-soft);
+}
+
+.rows {
+  padding: var(--unit) 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr);
+  align-items: center;
+  gap: 14px;
+  min-height: var(--key);
+  padding: 0 24px;
+  font-size: var(--text-l);
+  font-weight: 550;
+}
+
+.row .mark {
+  justify-self: center;
+}
+
+.row-idle {
+  font-weight: 400;
+  color: var(--ink-soft);
+}
+
+/* A long folder name gives way before the session or tab name does, so two
+   rows in the same long folder still tell apart. */
+.name {
+  display: flex;
+  align-items: baseline;
+  gap: 0.4em;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.name-folder,
+.name-tag {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.name-tag {
+  flex: 1 1 0;
+  min-width: 6em;
+  font-size: var(--text-m);
+  font-weight: 450;
+  color: var(--ink-soft);
+}
+
+.dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 12px env(safe-area-inset-bottom) 0;
+  border-top: 1px solid var(--rule);
+  background: var(--body);
+}
+
+.dock-all {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--unit);
+  min-height: var(--row);
+  padding-left: 24px;
+  font-size: var(--text-l);
+  font-weight: 550;
+}
+
+.dock-all .icon {
   width: 16px;
   height: 16px;
+  color: var(--ink-soft);
+}
+
+.app[data-screen="all"] .bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--body);
+}
+
+.bar-title {
+  font-size: 19px;
+  font-weight: 650;
+}
+
+.projects {
+  margin: 0;
+  padding: 0 0 calc(24px + env(safe-area-inset-bottom));
+  list-style: none;
+}
+
+.project {
+  border-bottom: 1px solid var(--rule);
+}
+
+.project-name,
+.project-only {
+  font-size: var(--text-l);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.project-name {
+  padding: 14px 20px 0;
+}
+
+.project-only,
+.project-terminal {
+  display: flex;
+  align-items: center;
+}
+
+.project-only {
+  gap: 14px;
+  min-height: 52px;
+  padding: 0 20px;
+}
+
+.project-terminals {
+  display: flex;
+  flex-wrap: wrap;
+  padding: 0 var(--unit) 4px;
+}
+
+.project-terminal {
+  gap: var(--unit);
+  min-width: var(--key);
+  max-width: 100%;
+  min-height: var(--key);
+  padding: 0 12px;
+  border-radius: var(--radius);
+}
+
+/* The screen being left, over the one that is open and ready for a tap. */
+.leaving {
+  position: fixed;
+  z-index: 5;
+  inset: 0;
+  overflow: hidden;
+  background: var(--body);
+  pointer-events: none;
 }
 
 .bell-key,
@@ -278,65 +604,16 @@ button {
   width: var(--key);
   height: var(--key);
   flex: none;
-  margin: -4px calc(var(--unit) - var(--gutter)) -4px 0;
   padding: 0;
   border: 0;
   border-radius: var(--radius);
   background: transparent;
 }
 
-.bell-key {
-  margin: -4px 0;
-}
-
 .bell-key.is-muted {
   color: var(--ink-soft);
 }
 
-.bar-keys {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.summary {
-  margin-left: 28px;
-  font-size: var(--text-m);
-  color: var(--ink-soft);
-}
-
-.list {
-  padding-bottom: calc(var(--unit) * 4 + env(safe-area-inset-bottom));
-  transition: opacity 200ms ease-out;
-}
-
-.list.is-stale {
-  opacity: 0.55;
-}
-
-.section {
-  margin-top: calc(var(--unit) * 2);
-}
-
-.section-title {
-  display: flex;
-  align-items: center;
-  gap: var(--unit);
-  padding: var(--unit) var(--gutter);
-  font-size: var(--text-m);
-  font-weight: 650;
-}
-
-.count {
-  font-weight: 450;
-  color: var(--ink-soft);
-}
-
-.section-body {
-  border-top: 1px solid var(--rule);
-}
-
-.row,
 .pane-row {
   display: grid;
   align-items: center;
@@ -345,20 +622,6 @@ button {
   padding: var(--unit) var(--gutter);
 }
 
-.row {
-  grid-template-columns: 24px 1fr auto;
-  border-bottom: 1px solid var(--rule);
-}
-
-.row-inbox {
-  align-items: start;
-}
-
-.row-inbox > .lamp {
-  margin-top: 6px;
-}
-
-.row-text,
 .pane-text,
 .controls,
 .key-menu,
@@ -370,40 +633,23 @@ button {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.row-text {
-  min-width: 0;
-}
-
-/* A long folder name gives way before the session or pane does, so two rows
-   in the same long folder still tell apart. */
-.row-title,
 .pane-head {
   display: flex;
   align-items: baseline;
   white-space: nowrap;
 }
 
-.row-title {
-  gap: 0.25em;
-  font-size: var(--text-l);
-  font-weight: 550;
-}
-
-.row-folder,
-.row-tag,
 .pane-name,
 .pane-kind {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.row-folder,
 .pane-name {
   flex: 0 1 auto;
   min-width: 0;
 }
 
-.row-tag,
 .pane-kind {
   flex: 1 1 0;
   font-size: var(--text-s);
@@ -411,12 +657,7 @@ button {
   color: var(--ink-soft);
 }
 
-.row-tag {
-  min-width: 6em;
-}
-
 .row-meta,
-.row-tick,
 .identity-folder,
 .identity-meta,
 .identity-name,
@@ -433,17 +674,6 @@ button {
   color: var(--ink-soft);
 }
 
-.row-line {
-  display: -webkit-box;
-  overflow: hidden;
-  font-size: var(--text-s);
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
-}
-
-.row-tick,
 .pane-line,
 .line,
 .block {
@@ -453,44 +683,10 @@ button {
   font-feature-settings: normal;
 }
 
-.row-time,
 .pane-end {
   font-size: var(--text-s);
   color: var(--ink-soft);
   white-space: nowrap;
-}
-
-.row-time.is-key {
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.calm,
-.empty {
-  padding: calc(var(--unit) * 3) var(--gutter);
-  color: var(--ink-soft);
-}
-
-.calm {
-  padding-bottom: var(--unit);
-}
-
-.all-key-wrap {
-  padding: calc(var(--unit) * 3) var(--gutter);
-}
-
-.all-key {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--unit);
-  min-height: var(--key);
-  padding: 0 12px 0 var(--gutter);
-  font-size: var(--text-m);
-}
-
-.all-key .icon {
-  color: var(--ink-soft);
 }
 
 .notify-body {
@@ -523,21 +719,6 @@ button {
 .notify-note.is-error {
   color: var(--ink);
   font-weight: 600;
-}
-
-.row-line.is-quiet {
-  color: var(--ink-soft);
-}
-
-.fold {
-  padding: var(--unit) var(--gutter);
-  border-bottom: 1px solid var(--rule);
-  font-size: var(--text-s);
-  color: var(--ink-soft);
-}
-
-.row.is-older {
-  opacity: 0.6;
 }
 
 .app[data-screen="agent"] {
@@ -1241,13 +1422,9 @@ button {
   gap: var(--unit);
 }
 
-.act,
-.all-key {
+.act {
   border: 1px solid var(--rule);
   border-radius: var(--radius);
-}
-
-.act {
   background: transparent;
 }
 
@@ -1266,8 +1443,10 @@ button {
 
 .bell-key:active,
 .theme-key:active,
+.dock-all:active,
 .row:active,
-.all-key:active,
+.project-only:active,
+.project-terminal:active,
 .key-add:active,
 .act:active,
 .terminals-key:active,
@@ -1851,7 +2030,7 @@ button {
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  font-size: 14px;
+  font-size: var(--text-m);
   line-height: 20px;
 }
 
@@ -1923,7 +2102,7 @@ button {
   gap: var(--unit);
   padding: 4px var(--gutter);
   border-bottom: 1px solid var(--rule);
-  font-size: 14px;
+  font-size: var(--text-m);
   line-height: 20px;
 }
 
@@ -1971,10 +2150,6 @@ button {
   width: 16px;
   height: 16px;
   color: var(--ink-soft);
-}
-
-.row-shell .shell-glyph {
-  justify-self: start;
 }
 
 .app[data-screen="agent"] .identity-meta {
@@ -2430,7 +2605,8 @@ button {
 
 @media (prefers-reduced-motion: reduce) {
   [data-status="working"] > .lamp,
-  .lamp[data-status="working"] {
+  .lamp[data-status="working"],
+  .mark-working .icon {
     animation: none;
   }
 

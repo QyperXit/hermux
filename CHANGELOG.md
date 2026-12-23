@@ -2,6 +2,25 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.2.0] - 2026-12-23
+
+After updating, restart the server: the new home screen needs it to show agents' questions.
+
+### Changed
+
+- The home screen is new. The agent that needs you fills the top with its question, and one tap opens it. Other agents that need you follow with theirs, and every other agent is one quiet line. The Inbox and Activity headings, the previews and the times are gone from it.
+- "All terminals" replaces the older sessions button. It lists every agent and shell, grouped by project.
+- On both of these screens each state has its own shape, not just its own shade: a speech bubble for needs you, a pulsing dot for working, a tick for finished, two bars for paused, a dash for idle and a dotted ring for unclear.
+- Opening an agent grows out of its row, going back shrinks into it, and rows slide to their new places. Nothing moves if your phone is set to remove animations.
+- The bell and theme buttons are now at the bottom of the home screen, and no longer on the list of all terminals.
+- The installed app no longer asks Android for a fixed pale bar at the bottom of the screen, which clashed with the dark theme. Android updates installed apps in its own time, so this may not show at once.
+
+### Fixed
+
+- When a notification can't be prepared or sent, the server's terminal now says why.
+- An agent forked from another gets its earlier messages back by itself after a failed read, without a server restart.
+- A few small texts on an agent's screen are slightly bigger.
+
 ## [1.1.0] - 2026-12-22
 
 ### Added

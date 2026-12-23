@@ -174,11 +174,13 @@ describe("POST /api/push/test", () => {
     expect(store.subscriptions()).toEqual([B]);
   });
 
-  test("a push service that fails is 502 push_failed, and the subscription stays", async () => {
-    const { request, fake, store } = setup({ saved: [A] });
-    fake.answer(A.endpoint, 503, 503);
-    const response = await request("POST", "/api/push/test", { body: { endpoint: A.endpoint } });
-    expect([response.status, ((await response.json()) as { error: { code: string } }).error.code]).toEqual([502, "push_failed"]);
-    expect(store.subscriptions()).toEqual([A]);
+  test("a push service that fails or refuses is 502 push_failed, and the subscription stays", async () => {
+    for (const answers of [[503, 503], [400]]) {
+      const { request, fake, store } = setup({ saved: [A] });
+      fake.answer(A.endpoint, ...answers);
+      const response = await request("POST", "/api/push/test", { body: { endpoint: A.endpoint } });
+      expect([answers, response.status, ((await response.json()) as { error: { code: string } }).error.code]).toEqual([answers, 502, "push_failed"]);
+      expect(store.subscriptions()).toEqual([A]);
+    }
   });
 });

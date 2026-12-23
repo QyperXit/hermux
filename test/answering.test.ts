@@ -8,6 +8,7 @@ import type { Screen } from "../web/screen.js";
 import type { Terminal } from "../web/types.js";
 import * as A from "./support/atomic-0100";
 import * as Q from "./support/atomic-0990-question";
+import { QUESTION_SCREEN } from "./support/atomic-01010";
 import { fakeClock } from "./support/fake-clock";
 import { settle } from "./support/fake-dom";
 
@@ -66,7 +67,7 @@ async function phone(atomic: string, { live = atomic as string | null } = {}) {
     openStream: () => {
       throw new Error("no stream here");
     },
-    timers: { setInterval: () => 0, now: () => 0 },
+    timers: { setInterval: () => 0 },
     opened: memoryStorage(),
   });
   const page = {
@@ -125,12 +126,18 @@ async function phone(atomic: string, { live = atomic as string | null } = {}) {
 type Page = Awaited<ReturnType<typeof phone>>;
 
 describe("tapping an answer", () => {
-  test("sends the keys to that option and says so", async () => {
-    const page = await phone(Q.ASK_SCREEN);
-    page.answering.answerWith(2);
-    await settle();
-    expect(page.sent()).toEqual(["keys: down enter"]);
-    expect(page.notices).toEqual([said("Sent Blue")]);
+  test("sends the keys to that option and says so, whether Atomic draws its cursor as ❯ or ∀", async () => {
+    const cases: [string, string, string][] = [
+      [Q.ASK_SCREEN, "keys: down enter", "Sent Blue"],
+      [QUESTION_SCREEN, "keys: down enter", "Sent Pitched"],
+    ];
+    for (const [screen, keys, notice] of cases) {
+      const page = await phone(screen);
+      page.answering.answerWith(2);
+      await settle();
+      expect(page.sent()).toEqual([keys]);
+      expect(page.notices).toEqual([said(notice)]);
+    }
   });
 
   test("counts from the cursor Atomic shows just before sending, not from the older screen on the phone", async () => {

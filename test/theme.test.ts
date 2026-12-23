@@ -10,7 +10,7 @@ const head = html.slice(0, html.indexOf("</head>"));
 function fakeDocument() {
   const metas = [...head.matchAll(/<meta ([^>]*)>/g)].map(([, attributes]) => {
     const attribute = (name: string) => attributes.match(new RegExp(`(?:^| )${name}="([^"]*)"`))?.[1] ?? "";
-    const dataset = Object.fromEntries([...attributes.matchAll(/data-([a-z]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
+    const dataset = Object.fromEntries([...attributes.matchAll(/data-([a-z-]+)="([^"]*)"/g)].map(([, key, value]) => [key.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase()), value]));
     return { name: attribute("name"), media: attribute("media"), content: attribute("content"), dataset };
   }).filter(({ name }) => name === "theme-color" || name === "color-scheme");
   const named = (selector: string) => metas.filter((meta) => meta.name === selector.match(/name="([^"]+)"/)?.[1]);
@@ -59,6 +59,25 @@ test("Light and Dark set data-theme, color-scheme and both theme-color metas; Sy
   applyTheme(light, "system");
   expect(light.state()).toEqual(fakeDocument().state());
   expect(fakeDocument().state().metas.map((meta) => meta.content)).toEqual(["#ebe8e2", "#1c1c1a", "light dark"]);
+});
+
+test("the status bar takes the ground behind it: the page's, or that of an agent that needs you, in every theme", () => {
+  const css = readFileSync(new URL("../web/app.css", import.meta.url), "utf8");
+  const ground = (token: string) => new RegExp(`--${token}: light-dark\\((#\\w+), (#\\w+)\\)`).exec(css)!.slice(1);
+  for (const [asking, token] of [[false, "body"], [true, "asking"]] as const) {
+    const [light, dark] = ground(token);
+    for (const [theme, colours] of [["system", [light, dark]], ["light", [light, light]], ["dark", [dark, dark]]] as const) {
+      const page = fakeDocument();
+      applyTheme(page, theme, asking);
+      expect(page.state().metas.slice(0, 2).map((meta) => meta.content)).toEqual([...colours]);
+    }
+  }
+});
+
+// Chrome 153 on paints an installed app's bottom bar in the manifest's
+// theme_color, one colour for light and dark; without it the bar follows the phone.
+test("the manifest fixes no bar colour", () => {
+  expect(JSON.parse(readFileSync(new URL("../web/manifest.webmanifest", import.meta.url), "utf8"))).not.toHaveProperty("theme_color");
 });
 
 test("index.html applies the stored choice in <head>, after the metas and before the stylesheet and app script", () => {

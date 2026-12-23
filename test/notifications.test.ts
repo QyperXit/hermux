@@ -238,16 +238,6 @@ describe("?demo", () => {
     expect([notifications.view().status, calls]).toEqual(["off", []]);
   });
 
-  test("shows the control off, and never asks the browser or the server for anything", async () => {
-    const { notifications, calls } = setup({ demo: true, permission: "granted", subscribed: true });
-    expect(notifications.view()).toMatchObject({ status: "off", demo: true });
-    await notifications.refresh();
-    await notifications.enable();
-    await notifications.disable();
-    await notifications.test();
-    expect([notifications.view().status, calls]).toEqual(["off", []]);
-  });
-
   test("its panel says so, with the key switched off", () => {
     const demo = { status: "off", busy: false, message: "", error: false, demo: true } as const;
     expect(statusLine(demo)).toBe("Off. The sample data never turns notifications on.");

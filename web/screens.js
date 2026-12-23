@@ -1,58 +1,61 @@
-import { allAgents, summaryLine } from "./home.js";
+import { agentState } from "./home.js";
 import { escapeHtml, icon } from "./html.js";
-import { allRowHtml, homeBodyHtml, sectionHtml, shellRowHtml } from "./rows.js";
-import { allCountLine, retryingText, shellTerminals } from "./terminals.js";
+import { projectsOf } from "./projects.js";
+import { homeBodyHtml, projectHtml } from "./rows.js";
+import { isShell, retryingText, terminalOfAgent } from "./terminals.js";
 
 /**
  * @typedef {import("./session.js").Snapshot} Snapshot
  * @typedef {import("./home.js").Home} Home
+ * @typedef {import("./home.js").OpenedStore} OpenedStore
  */
 
 /** @param {Snapshot} view */
 function emptyListHtml(view) {
   if (!view.loaded && !view.listError) return `<p class="empty">Looking for agents…</p>`;
-  if (view.agents.length) return "";
   return view.listError
     ? `<p class="empty">No agent list yet. This page retries every few seconds.</p>`
     : `<p class="empty">No agents are running. Start one in Herdr on the laptop and it shows up here.</p>`;
 }
 
-export const FRESHNESS_SLOT = `<span class="freshness"></span>`;
+/** @param {string} text */
+const offlineLine = (text) => `<p class="offline" role="status">${icon("i-offline")}<span>${escapeHtml(text)}</span></p>`;
+
+/** @param {Snapshot} view */
+const offlineHtml = ({ listError }) => (listError ? offlineLine(retryingText(listError)) : "");
+
+/** @param {Snapshot} view */
+const staleClass = ({ listError }) => (listError ? " is-stale" : "");
 
 /**
- * @param {{ view: Snapshot, home: Home, freshness: string, keys: string }} screen
+ * @param {{ view: Snapshot, home: Home, keys: string }} screen
  */
-export function homeScreenHtml({ view, home, freshness, keys }) {
-  const anyBlocked = view.agents.some((agent) => agent.agent_status === "blocked");
+export function homeScreenHtml({ view, home, keys }) {
   return `
-    <header class="masthead">
-      <div class="masthead-row">
-        <span class="lamp lamp-master" data-status="${anyBlocked ? "blocked" : "idle"}" aria-hidden="true"></span>
-        <h1 class="masthead-title">Agents</h1>
-        ${freshness}
-        ${keys}
-      </div>
-      <p class="summary">${view.loaded ? summaryLine(home) : "&nbsp;"}</p>
-    </header>
-    <div class="list ${view.listError && view.agents.length ? "is-stale" : ""}">${emptyListHtml(view) || homeBodyHtml(home)}</div>`;
+    <h1 class="visually-hidden">Agents</h1>
+    ${offlineHtml(view)}
+    <div class="list${staleClass(view)}">${view.agents.length ? homeBodyHtml(home) : emptyListHtml(view)}</div>
+    <div class="dock">
+      <a class="dock-all" href="#/all">All terminals${icon("i-chevron")}</a>
+      ${keys}
+    </div>`;
 }
 
 /**
- * @param {{ view: Snapshot, keys: string }} screen
+ * @param {{ view: Snapshot, opened: OpenedStore }} screen
  */
-export function allScreenHtml({ view, keys }) {
-  const rows = allAgents(view.agents).map(allRowHtml);
-  const shells = shellTerminals(view.terminals).map(shellRowHtml);
-  const body = shells.length ? sectionHtml("Agents", rows) + sectionHtml("Shells", shells) : `<div class="section-body">${rows.join("")}</div>`;
-  const count = view.terminalsLoaded ? allCountLine(view.agents.length, shells.length) : `${view.agents.length} agents · newest activity first`;
+export function allScreenHtml({ view, opened }) {
+  const { terminalsError } = view;
+  // Half a list would grow under a finger once the rest came.
+  const waiting = (!view.loaded && !view.listError) || (!view.terminalsLoaded && !terminalsError);
+  const agents = view.agents.map((agent) => ({ terminal: terminalOfAgent(agent), state: agentState(agent, opened) }));
+  const shells = view.terminals.filter(isShell).map((terminal) => ({ terminal, state: "shell" }));
+  const projects = projectsOf([...agents, ...shells]);
   return `
     <header class="bar">
       <a class="back" href="#/" aria-label="Back to agents">${icon("i-back")}</a>
-      <div class="identity">
-        <h1 class="identity-folder">All terminals</h1>
-        <p class="identity-meta">${view.listError ? escapeHtml(retryingText(view.listError)) : view.loaded ? count : "&nbsp;"}</p>
-      </div>
-      <div class="bar-keys">${keys}</div>
+      <h1 class="bar-title">All terminals</h1>
     </header>
-    <div class="list ${view.listError && view.agents.length ? "is-stale" : ""}">${emptyListHtml(view) || body}</div>`;
+    ${offlineHtml(view) || (terminalsError ? offlineLine(`Couldn't read the shells. ${retryingText(terminalsError)}`) : "")}
+    <div class="list${staleClass(view)}">${waiting ? `<p class="empty">Looking for terminals…</p>` : projects.length ? `<ul class="projects">${projects.map(projectHtml).join("")}</ul>` : emptyListHtml(view)}</div>`;
 }

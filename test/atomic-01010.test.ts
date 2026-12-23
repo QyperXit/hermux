@@ -3,7 +3,7 @@ import { latestLine, readLook } from "../server/latest-line";
 import { answerKeys, answerTap, takesTypedAnswer } from "../web/agent-question.js";
 import { readerParts } from "../web/reader.js";
 import { readScreen } from "../web/screen.js";
-import { mayHidePaused, pausedHelpers, stepToTask, taskRows, waitingSubagent } from "../web/subagents.js";
+import { pausedHelpers, stepToTask, taskRows, waitingSubagent } from "../web/subagents.js";
 import * as A from "./support/atomic-01010";
 import { markup } from "./support/fake-dom";
 
@@ -145,11 +145,6 @@ describe("helpers on Atomic 0.10.10", () => {
   test("a waiting helper's ◆ launch card gives its question", () => {
     expect(waitingSubagent(readScreen(A.HELPER_CARD_SCREEN))).toEqual({ name: "asker", task: "Call ask_user_question exactly once with header Gate,…", question: "Which colour should the gate be?" });
     expect(latestLine(A.HELPER_CARD_SCREEN)).toBe("asker needs you: Which colour should the gate be?");
-  });
-
-  test("main at rest with no panel may hide a paused helper, for the saved session to confirm", () => {
-    expect(pausedHelpers(readScreen(A.PAUSED_MAIN_SCREEN))).toBeNull();
-    expect(mayHidePaused(readScreen(A.PAUSED_MAIN_SCREEN))).toBe(true);
   });
 });
 

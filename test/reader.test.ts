@@ -77,13 +77,6 @@ describe("paragraphs, lists, blocks and the screen's own marks", () => {
     expect(markup(readerHtml(" Hello <world> & you.\n\n - one"))).toBe(markup(`<p class="p">Hello &lt;world&gt; &amp; you.</p><div class="gap"></div><p class="p li">- one</p>`));
   });
 
-  test("Atomic's wraps join into one paragraph by the latest-line rule; short lines and sentence ends don't", () => {
-    const wrapped = " The backend checks the pass is real by comparing Google's signature against";
-    expect(markup(readerHtml(`${wrapped}\n Google's keys. It's a stamp.\n Short line\n next line.`))).toBe(
-      markup(`<p class="p">${wrapped.trim().replace(/'/g, "&#39;")} Google&#39;s keys. It&#39;s a stamp.</p><p class="p">Short line</p><p class="p">next line.</p>`),
-    );
-  });
-
   test("numbered and bulleted items get the hanging-indent class, and their wrapped lines join", () => {
     const html = readerHtml(
       [

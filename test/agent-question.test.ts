@@ -238,13 +238,6 @@ describe("a tap or a number key on a question", () => {
 });
 
 describe("text typed on the phone for a blocked agent", () => {
-  test("is taken only while the question's own typing field is open", () => {
-    for (const screen of [Q.ASK_TYPE_FOCUSED_SCREEN, Q.ASK_TYPED_SCREEN, Q.ASK_CHAT_TYPED_SCREEN, Q.ASK_SIX_SCREEN, Q.NOTES_SCREEN]) expect(takesTypedAnswer(questionOf(screen))).toBe(true);
-    for (const screen of [Q.ASK_SCREEN, Q.ASK_DOWN_SCREEN, Q.MULTI_SUBMIT_SCREEN, Q.TABS_SCREEN, Q.REVIEW_SCREEN, Q.PREVIEW_SCREEN, Q.TRUST_SCREEN]) {
-      expect(takesTypedAnswer(questionOf(screen))).toBe(false);
-    }
-  });
-
   test("never on a caret left on an answer row: only a typing row's caret counts", () => {
     expect(CARET_ON_RED_SCREEN).not.toBe(Q.ASK_SCREEN);
     expect(takesTypedAnswer(questionOf(CARET_ON_RED_SCREEN))).toBe(false);
@@ -259,6 +252,8 @@ describe("the keys for a tap, chosen again from the screen read just before send
 
   test("are none once a questionnaire has moved on to its next question", () => {
     expect(keysIfStillAsked(questionOf(Q.TABS_SCREEN), questionOf(Q.TABS_REVISITED_SCREEN), 2)).toBeNull();
+    for (const screen of [Q.TABS_SCREEN, Q.TABS_REVISITED_SCREEN]) expect(optionsOf(screen)![2]).toBe(" 3 type Type something.");
+    expect(keysIfStillAsked(questionOf(Q.TABS_SCREEN), questionOf(Q.TABS_REVISITED_SCREEN), 3)).toBeNull();
   });
 
   test("are none when the tapped option's label changed under the same header", () => {

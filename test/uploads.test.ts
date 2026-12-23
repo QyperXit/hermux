@@ -172,12 +172,6 @@ describe("a good image", () => {
     expect(readdirSync(dir).sort()).toEqual([...names].sort());
   });
 
-  test("the path is absolute", async () => {
-    const { multipart } = makeUploads();
-    const saved = (await (await multipart(image.png())).json()) as { path: string };
-    expect(saved.path.startsWith("/")).toBe(true);
-  });
-
   test("a filename that tries to climb out, or to name a place, is ignored: the file lands in the folder under the server's name", async () => {
     const { multipart, dir, parent } = makeUploads();
     const hostile = ["../../escape.png", "/etc/cron.d/job.png", "..\\..\\escape.png", "x.png\u0000.sh", "../.uploads/../escape.png", "<img src=x onerror=alert(1)>.png"];

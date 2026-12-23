@@ -1,23 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { calmLine, homeLists, memoryStorage, summaryLine } from "../web/home.js";
 import { readerParts } from "../web/reader.js";
-import { activityRowsHtml, allRowHtml } from "../web/rows.js";
 import { STATE_WORDS } from "../web/terminals.js";
-import type { Agent } from "../web/types.js";
 import { controlsScreen as drawnControls } from "./support/controls";
 import { cssRules, declarations } from "./support/css";
 import { settle as flush } from "./support/fake-dom";
 import * as A from "./support/atomic-0100";
-
-const agent = (pane_id: string, agent_status: string, extra: Partial<Agent> = {}): Agent => ({
-  pane_id,
-  agent: "atomic",
-  agent_status,
-  cwd: `/home/you/${pane_id.replace(":", "-")}`,
-  terminal_title_stripped: "atomic",
-  state_change_seq: 5,
-  ...extra,
-});
 
 function controlsScreen() {
   const opened: (() => void)[] = [];
@@ -35,25 +22,6 @@ describe("an agent with only paused helpers (sketch left, \"Paused, quietly\")",
     expect(mark.background).toContain("var(--ink-soft)");
     expect(JSON.stringify(mark)).not.toContain("signal");
     expect(declarations('.lamp[data-status="paused"]')).toMatchObject(mark);
-  });
-
-  test("sits in Activity, not the Inbox, with its line quiet, and the summary counts it apart from working", () => {
-    const store = memoryStorage();
-    const paused = agent("w1:p1", "paused", { latest_line: "asker is paused · send to continue", completion_seq: 3, since: Date.now() - 12 * 60_000 });
-    const lists = homeLists([paused, agent("w1:p2", "working")], store);
-    expect(lists.blocked).toEqual([]);
-    expect(lists.finished).toEqual([]);
-    expect(lists.working.map((each) => each.pane_id)).toEqual(["w1:p2"]);
-    expect(lists.activity.map(({ agent: each }) => each.pane_id)).toEqual(["w1:p1", "w1:p2"]);
-    expect(summaryLine(lists)).toBe("Nothing needs you · 1 working · 1 paused");
-    expect(calmLine(lists)).toBe("Nothing new. 1 working · 1 paused.");
-    expect(calmLine(homeLists([paused], store))).toBe("Nothing new. 1 paused.");
-    expect(calmLine(homeLists([agent("w1:p2", "working"), agent("w1:p4", "working")], store))).toBe("Nothing new. 2 working.");
-    const row = activityRowsHtml([{ agent: paused, older: false }])[0];
-    expect(row).toContain('data-status="paused"');
-    expect(row).toContain('<span class="row-line is-quiet">asker is paused · send to continue</span>');
-    expect(row).toContain("12 min");
-    expect(allRowHtml(agent("w1:p3", "paused"))).toContain(">Paused<");
   });
 
   test("opening it shows the card: \"A helper is paused · send it a message to carry on\" and one Show helpers key, no lamp", () => {

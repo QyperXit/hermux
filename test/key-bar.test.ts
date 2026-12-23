@@ -510,11 +510,15 @@ describe("saved commands", () => {
     expect(screen.focused()!.dispatch("keydown", { key: "Enter" }).defaultPrevented).toBe(false);
     expect(popover(screen).shown).toBe(true);
     expect(screen.focused()!.dispatch("keydown", { key: "Escape" }).defaultPrevented).toBe(true);
+    expect(screen.root.querySelector("#message")!.dispatch("keydown", { key: "Escape" }).defaultPrevented).toBe(false);
   });
 
-  test("a tap outside that took the focus elsewhere leaves it there; with the focus nowhere or on the page's body it goes to /", () => {
+  test("a tap outside that took the focus elsewhere leaves it there; with the focus nowhere or on the page's body it goes to /; while the popover is closed it moves no focus", () => {
     const screen = keyBarScreen();
     const output = screen.root.querySelector(".output")!;
+    screen.doc.activeElement = null;
+    screen.click(output);
+    expect(screen.focused()).toBeNull();
     open(screen);
     output.focus();
     screen.click(output);
@@ -584,7 +588,7 @@ describe("saved commands", () => {
   test("a tap inside the popover that isn't on a command leaves it open", () => {
     const screen = keyBarScreen();
     open(screen);
-    screen.click(screen.root.querySelector(".saved-list")!);
+    for (const inside of [popover(screen), screen.root.querySelector(".saved-list")!]) screen.click(inside);
     expect(popover(screen).shown).toBe(true);
   });
 

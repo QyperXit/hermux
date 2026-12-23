@@ -1,6 +1,6 @@
 import { describeTerminal, terminalName } from "../web/terminals.js";
 import type { LiveEvent, LiveEvents } from "./events";
-import { HerdrError, type Herdr } from "./herdr";
+import { createFailureLog, type Herdr } from "./herdr";
 import type { Payload, Push } from "./push";
 import type { createRoster } from "./roster";
 import type { Terminal } from "./terminals";
@@ -66,15 +66,17 @@ export function createNotifier({
 }) {
   const statuses = new Map<string, string>();
   const waiting = new Map<string, unknown>();
+  const herdrLog = createFailureLog("Notifications: herdr failed, so some may be missed");
 
   async function seedUnheardStatuses() {
     try {
       const agents = await herdr.list();
+      herdrLog.worked();
       const listed = new Set(agents.map((agent) => agent.pane_id));
       for (const paneId of [...statuses.keys()]) if (!listed.has(paneId)) statuses.delete(paneId);
       for (const agent of agents) if (!statuses.has(agent.pane_id)) statuses.set(agent.pane_id, agent.agent_status);
     } catch (error) {
-      if (!(error instanceof HerdrError)) console.error(error);
+      herdrLog.failed(error);
     }
   }
 
@@ -85,12 +87,13 @@ export function createNotifier({
     if (!push.hasSubscribers()) return;
     try {
       const terminal = await roster.terminal(paneId);
+      herdrLog.worked();
       if (superseded(paneId, transition)) return;
       if (!terminal || terminal.status !== WORDS[transition].status) return;
       if (watcher.viewed(paneId)) return;
       await push.broadcast(notificationFor(terminal, transition));
     } catch (error) {
-      if (!(error instanceof HerdrError)) console.error(error);
+      herdrLog.failed(error);
     }
   }
 

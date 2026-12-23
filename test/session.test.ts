@@ -5,7 +5,7 @@ import { CONNECTING, FakeSource } from "./support/event-source";
 import { settle as flush } from "./support/fake-dom";
 
 type Tab = { id: string; label: string; number: number };
-type Agent = { pane_id: string; agent: string; agent_status: string; cwd: string; terminal_title_stripped: string; workspace_id: string; tab: Tab; state_change_seq: number; completion_seq?: number; latest_line: string };
+type Agent = { pane_id: string; agent: string; agent_status: string; cwd: string; terminal_title_stripped: string; workspace_id: string; tab: Tab; state_change_seq: number; completion_seq?: number; latest_line: string; question?: string };
 type Terminal = {
   pane_id: string;
   kind: string;
@@ -53,10 +53,9 @@ function world() {
 type Held = { settle?: (refusal: Error | null) => void };
 
 const failure = (code: string, message: string) => Object.assign(new Error(message), { code });
-function setup({ route = { name: "home" } as Route, visible = true, sample = false, namedIdleLines = false } = {}) {
+function setup({ route = { name: "home" } as Route, visible = true, sample = false } = {}) {
   const herdr = world();
   const calls: string[] = [];
-  const asked: string[][] = [];
   const holds = new Map<string, Held>();
   const failing = new Map<string, Error>();
   const answer = async <T>(call: string, value: () => T): Promise<T> => {
@@ -74,12 +73,7 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
   };
   const client = {
     isSample: sample,
-    listAgents: (linePanes: string[] = []) => {
-      asked.push(linePanes);
-      return answer("agents", () =>
-        herdr.agents.map(({ latest_line, ...row }) => (namedIdleLines && row.agent_status === "idle" && !linePanes.includes(row.pane_id) ? row : { ...row, latest_line })),
-      );
-    },
+    listAgents: () => answer("agents", () => herdr.agents.map((row) => ({ ...row }))),
     listTerminals: () => answer("terminals", () => herdr.terminals()),
     listWorkspaceTerminals: (id: string) => answer(`workspace ${id}`, () => ({ workspace: dashboard, terminals: herdr.terminals() })),
     readOutput: (paneId: string) => answer(`output ${paneId}`, () => `screen of ${paneId}`),
@@ -99,7 +93,6 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
   const intervals: { run: () => void; ms: number; next: number }[] = [];
   const timers = {
     setInterval: (run: () => void, ms: number) => intervals.push({ run, ms, next: now + ms }),
-    now: () => now,
   };
   const opened = memoryStorage();
   const session = createSession({
@@ -121,7 +114,6 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
     session,
     opened,
     calls,
-    asked,
     changes,
     sources,
     failing,
@@ -153,38 +145,50 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
     count: (call: string) => calls.filter((made) => made === call).length,
     reset() {
       calls.length = 0;
-      asked.length = 0;
       changes.length = 0;
     },
   };
 }
 
-test("home is drawn once the list answers, which asks again at once for an idle Activity line the server didn't read; later reads name those panes, and once the stream is live, no list polls run", async () => {
-  const page = setup({ namedIdleLines: true });
-  const again = page.hold("agents");
-  await flush();
-  expect(page.asked).toEqual([[], ["w9:pE"]]);
+test("home is drawn once the list answers, and once the stream is live, an event reads the list again and no list polls run", async () => {
+  const page = setup();
   expect(page.changes).toEqual([]);
-  page.herdr.agents.push({ ...agent("w9:pF", "pi", "idle", 4), completion_seq: 1 });
-  again.resolve();
   await flush();
   expect(page.changes).toEqual(["screen"]);
-  expect(page.session.snapshot()).toMatchObject({ loaded: true, streaming: false, route: { name: "home" } });
+  expect(page.session.snapshot()).toMatchObject({ loaded: true, route: { name: "home" } });
   expect(page.session.snapshot().agents.map((row) => [row.pane_id, row.agent_status, row.latest_line])).toEqual([
     ["w9:pD", "working", "list line of w9:pD"],
     ["w9:pE", "idle", "list line of w9:pE"],
-    ["w9:pF", "idle", undefined],
   ]);
-  expect(homeLists(page.session.snapshot().agents, page.opened).finished.map((row) => row.pane_id)).toEqual(["w9:pF"]);
   await page.live();
-  expect(page.session.snapshot().streaming).toBe(true);
   page.reset();
+  page.herdr.agents.push({ ...agent("w9:pF", "pi", "idle", 4), completion_seq: 1 });
   page.stream().fire("change", { changed: [], refetch: true });
   await flush();
-  expect(page.asked).toEqual([["w9:pE"]]);
+  expect(page.calls).toEqual(["agents"]);
+  expect(homeLists(page.session.snapshot().agents, page.opened).finished.map((row) => row.pane_id)).toEqual(["w9:pF"]);
   page.reset();
   await page.advance(30_000);
   expect(page.calls).toEqual([]);
+});
+
+test("an agent that starts to need you shows neither its old line nor its old question, only what the next read brings", async () => {
+  const page = setup();
+  Object.assign(page.herdr.agents[0], { agent_status: "blocked", question: "Red or blue?" });
+  await flush();
+  await page.live();
+  const shown = () => page.session.snapshot().agents.map((row) => [row.agent_status, row.latest_line, row.question])[0];
+  expect(shown()).toEqual(["blocked", "list line of w9:pD", "Red or blue?"]);
+  const turn = (agent_status: string) => page.stream().fire("change", { changed: [{ pane_id: "w9:pD", agent_status }], refetch: true });
+  Object.assign(page.herdr.agents[0], { agent_status: "working", question: undefined });
+  turn("working");
+  await flush();
+  expect(shown()).toEqual(["working", "list line of w9:pD", undefined]);
+  Object.assign(page.herdr.agents[0], { agent_status: "blocked", question: "Which roof?" });
+  turn("blocked");
+  expect(shown()).toEqual(["blocked", undefined, undefined]);
+  await flush();
+  expect(shown()).toEqual(["blocked", "list line of w9:pD", "Which roof?"]);
 });
 
 test("the stream drops: the list is polled at once and every 3 s, each answer drawn, and stops when the stream is Live again", async () => {
@@ -193,7 +197,6 @@ test("the stream drops: the list is polled at once and every 3 s, each answer dr
   await page.live();
   page.reset();
   page.stream().fail(CONNECTING);
-  expect(page.session.snapshot().streaming).toBe(false);
   expect(page.changes).toEqual(["screen"]);
   await flush();
   expect(page.count("agents")).toBe(1);
@@ -201,11 +204,9 @@ test("the stream drops: the list is polled at once and every 3 s, each answer dr
   await page.advance(3_000);
   expect(page.count("agents")).toBe(2);
   expect(page.changes).toEqual(["screen", "screen", "screen"]);
-  expect(page.session.snapshot().updatedAt).toBe(3_000);
   await page.advance(3_000);
   expect(page.count("agents")).toBe(3);
   await page.live();
-  expect(page.session.snapshot().streaming).toBe(true);
   page.reset();
   await page.advance(9_000);
   expect(page.calls).toEqual([]);
@@ -342,7 +343,7 @@ test("a full list answered for a screen that was left is dropped: the All screen
     page.session.open(route);
     page.session.open({ name: "home" });
     const before = page.session.snapshot();
-    expect(before).toMatchObject({ terminals: [], terminalsLoaded: false });
+    expect(before).toMatchObject({ terminals: [] });
     page.reset();
     terminals.resolve();
     await flush();
@@ -406,7 +407,7 @@ test("while Live, a lookup error left by an Agent's screen keeps no list poll ru
   expect(page.calls).toEqual([]);
   terminals.resolve();
   await flush();
-  expect(page.session.snapshot().terminalsLoaded).toBe(true);
+  expect(page.session.snapshot().terminals).toHaveLength(3);
 });
 
 test("a Terminal no list holds is gone only once the agent list has loaded, and nothing can be sent to it", async () => {
@@ -455,6 +456,25 @@ test("a workspace that went makes its Terminal gone, not an error retried on the
   expect(page.count("agents")).toBe(0);
 });
 
+test("the All screen knows whether its terminals have been read, and why not when the read fails, until one works", async () => {
+  const page = setup();
+  await flush();
+  const known = () => (({ terminalsLoaded, terminalsError }) => [terminalsLoaded, terminalsError?.code ?? null])(page.session.snapshot());
+  expect(known()).toEqual([false, null]);
+  page.failing.set("terminals", failure("unreachable", "The laptop didn't answer."));
+  page.session.open({ name: "all" });
+  page.reset();
+  await flush();
+  expect(known()).toEqual([false, "unreachable"]);
+  expect(page.changes).toContain("screen");
+  page.failing.clear();
+  await page.advance(3_000);
+  expect(known()).toEqual([true, null]);
+  page.session.open({ name: "home" });
+  page.session.open({ name: "all" });
+  expect(known()).toEqual([true, null]);
+});
+
 test("the All screen is drawn once its terminals answer, not when the list does", async () => {
   const page = setup();
   await flush();
@@ -467,7 +487,6 @@ test("the All screen is drawn once its terminals answer, not when the list does"
   terminals.resolve();
   await flush();
   expect(page.changes).toContain("screen");
-  expect(page.session.snapshot()).toMatchObject({ terminalsLoaded: true });
   expect(page.session.snapshot().terminals).toHaveLength(3);
 });
 
@@ -622,7 +641,6 @@ test("a hidden page closes the stream and its timers read nothing", async () => 
   page.reset();
   page.session.hidden();
   expect(page.stream().closed).toBe(true);
-  expect(page.session.snapshot().streaming).toBe(false);
   await page.advance(20_000);
   expect(page.calls).toEqual([]);
 });
@@ -638,7 +656,9 @@ test("a page shown again opens a new stream, reads what it missed, and is Live o
   expect(page.calls).toEqual(["agents", "output w9:pD", "workspace w9"]);
   expect([...page.changes].sort()).toEqual(["output", "screen", "screen"]);
   await page.live();
-  expect(page.session.snapshot().streaming).toBe(true);
+  page.reset();
+  await page.advance(9_000);
+  expect(page.count("agents")).toBe(0);
   page.session.hidden();
   page.session.visible();
   expect(page.sources.map((source) => source.closed)).toEqual([true, false]);
@@ -655,7 +675,6 @@ test("the sample data opens no stream, so its list is polled every 3 s, each ans
   await page.advance(9_000);
   expect(page.count("agents")).toBe(3);
   expect(page.changes).toEqual(["screen", "screen", "screen"]);
-  expect(page.session.snapshot().updatedAt).toBe(9_000);
 });
 
 // Live output: the open Terminal is watched on the page's named stream.

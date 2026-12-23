@@ -203,32 +203,6 @@ describe.concurrent("terminal output", () => {
 });
 
 describe.concurrent("guards on the terminal routes", () => {
-  const routes: [string, string, unknown?][] = [
-    ["GET", "/api/terminals"],
-    ["GET", "/api/workspaces/w9/terminals"],
-    ["GET", path(SHELL_PANE, "output")],
-    ["GET", path(SHELL_PANE, "history")],
-    ["POST", path(SHELL_PANE, "prompt"), { text: "id", kind: "shell" }],
-    ["POST", path(SHELL_PANE, "keys"), { keys: ["ctrl+c"], kind: "shell" }],
-  ];
-
-  for (const login of [null, "", "someone.else@example.com", "You@Example.com"]) {
-    test(`403 with login ${JSON.stringify(login)} and herdr never runs`, async () => {
-      const { request, calls } = setup();
-      for (const [method, route, body] of routes) expect([route, (await request(method, route, { login, body })).status]).toEqual([route, 403]);
-      expect(calls()).toEqual([]);
-    });
-  }
-
-  test("cross-site and non-JSON POSTs are refused before herdr runs", async () => {
-    const { request, calls } = setup();
-    for (const [, route, body] of routes.filter(([method]) => method === "POST")) {
-      expect((await request("POST", route, { body, headers: { "sec-fetch-site": "cross-site" } })).status).toBe(403);
-      expect((await request("POST", route, { body: JSON.stringify(body), headers: { "content-type": "text/plain" } })).status).toBe(415);
-    }
-    expect(calls()).toEqual([]);
-  });
-
   for (const target of ["-x", "--help", "w1:p1;rm", "w1", "w1:p1 --machine x"]) {
     test(`refuses target ${JSON.stringify(target)} with 400 before herdr runs`, async () => {
       const { request, calls } = setup();

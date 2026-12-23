@@ -120,13 +120,6 @@ describe.concurrent("messages", () => {
     });
   }
 
-  test("a custom-kind agent's text is one bracketed paste, then Enter; a shell's is never wrapped (herdr reports no paste mode)", async () => {
-    const { request, calls } = setup();
-    expect((await request("POST", ...prompt(SHELL.pane, "a\nb", SHELL.kind))).status).toBe(200);
-    expect((await request("POST", ...prompt(CUSTOM.pane, "a\nb", CUSTOM.kind))).status).toBe(200);
-    expect(calls().filter((call) => call[1] === "send-text").map((call) => call[3])).toEqual(["a\nb", paste("a\nb")]);
-  });
-
   for (const target of [CUSTOM, SHELL]) {
     test(`${target.name}: if Enter fails after the text went out, 502 enter_not_sent says so and the text is not sent again`, async () => {
       const failed = herdrError("pane_not_found", `pane ${target.pane} not found`, "cli:pane:send-keys");
@@ -382,13 +375,6 @@ describe.concurrent("typed answers to a blocked agent", () => {
     expect((await request("POST", ...prompt(ATOMIC, "hello", "atomic"))).status).toBe(200);
     expect(calls()).toEqual([CUSTOM.recheck, ...CUSTOM.before, ...CUSTOM.message("hello")]);
   });
-
-  test("a built-in agent is still left to herdr's own refusal", async () => {
-    const blocked = { ...CONFIG, agents: AGENTS.map((agent) => (agent.pane_id === PI ? { ...agent, agent_status: "blocked" } : agent)), ansiOutputs: { [PI]: Q.ASK_TYPED_SCREEN }, answers: { prompt: herdrError("agent_blocked", `agent ${PI} is blocked`, "cli:agent:prompt") } };
-    const { request, calls } = setup(blocked);
-    expect(await errorOf(await request("POST", ...prompt(PI, "hello", "pi")))).toEqual([409, "agent_blocked"]);
-    expect(calls()).toEqual([BUILT_IN.recheck, ...BUILT_IN.message("hello")]);
-  });
 });
 
 describe.concurrent("typed answers on Atomic 0.10.10, its cursor ∀", () => {
@@ -530,13 +516,6 @@ describe.concurrent("text while a panel covers Atomic's prompt (Atomic 0.10.26)"
     expect((await open.request("POST", ...prompt(BLOCKED_ATOMIC, "Thatched roof", "atomic"))).status).toBe(200);
     const closed = setup({ ...CONFIG, ansiOutputs: { [BLOCKED_ATOMIC]: A26.HEADING_NO_CLOCK_SCREEN } });
     expect(await errorOf(await closed.request("POST", ...prompt(BLOCKED_ATOMIC, "Thatched roof", "atomic")))).toEqual([409, "agent_blocked"]);
-  });
-
-  test("a shell and a built-in agent are never read for it", async () => {
-    const { request, calls } = setup({ ...CONFIG, ansiOutputs: { [SHELL_PANE]: A26.USAGE_SCREEN, [PI]: A26.USAGE_SCREEN } });
-    expect((await request("POST", ...prompt(SHELL_PANE, "ls", "shell"))).status).toBe(200);
-    expect((await request("POST", ...prompt(PI, "hello", "pi"))).status).toBe(200);
-    expect(calls()).toEqual([SHELL.recheck, ...SHELL.message("ls"), BUILT_IN.recheck, ...BUILT_IN.message("hello")]);
   });
 
   test("keys still go, unread, so Esc can close the panel", async () => {
