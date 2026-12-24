@@ -3,12 +3,16 @@ import { AGENT_RULE, FOOTER, PROMPT, RUN_LIST_MORE, focusedRuns, isRule, isUsage
 
 /**
  * @typedef {import("./screen.js").Screen} Screen
- * @typedef {{ cursor: boolean, nested: boolean, mark: string, name: string, task: string | null, state: string | null }} PanelRow
+ * @typedef {{ id: string, level: string | null }} Model as Atomic has it: "anthropic/claude-opus-5-6", "medium"
+ * @typedef {{ cursor: boolean, nested: boolean, mark: string, name: string, model?: Model, task: string | null, state: string | null }} PanelRow
  * @typedef {{ focused: boolean, rows: PanelRow[] }} AgentPanel
  * @typedef {{ name: string, task: string | null, state: string | null }} ShownAgent
  * @typedef {{ name: string | null, task: string | null, question: string | null }} Waiting
  * @typedef {{ names: string[] }} Paused
  * @typedef {{ cursor: boolean, mark: string, name: string, task: string | null, state: string | null, at: number }} TaskRow
+ * @typedef {"blocked" | "working" | "paused" | "queued"} HelperState
+ * @typedef {{ name: string, task: string | null, state: HelperState, doing: string, time: string | null, model: Model | null }} Helper `doing`: its state in words
+ * @typedef {{ helpers: Helper[], asking: number, unseen: number | null }} AtWork `unseen`: how many more Atomic has that its panel doesn't show, null when it doesn't say how many
  */
 
 // Atomic 0.10's agent panel: one row per agent, "  ● main" first, then
@@ -18,7 +22,14 @@ import { AGENT_RULE, FOOTER, PROMPT, RUN_LIST_MORE, focusedRuns, isRule, isUsage
 // for an answer, ◯ runs (main's ◯ while a subagent is shown), ● is the one on
 // screen or done, ‖ paused, ◌ waiting on a call, ✗ failed.
 const PANEL_ROW = /^(∀ | {2})( {2})?([^\s\w]) (\S+)(?: {2,}(\S.*?))?\s*$/u;
+// Its model column, "anthropic/claude-opus-5-6 high".
+const PANEL_MODEL = /^(\S+\/\S+)(?: (\S+))?$/;
 const WAITS = "◆";
+// Atomic's footer at rest, "anthropic/claude-opus-5-6  high • ~/folder" or
+// "(anthropic) claude-opus-5-6 high • ~/folder"; the "•" is gone when a narrow
+// pane cuts the model or level short.
+const FOOTER_MODEL = /^(?:\(\S+\) )?(\S+)(?: +(\S+))? •/;
+const NO_MODEL = "no-model";
 // The footer counts subagents waiting: "esc to pause · ↓ 2 agents · 1 needs input
 // · ? keys" (0.9.90's count of runs had no "↓ N agents").
 const NEEDS_INPUT = / · ↓ \d+ agents? · (\d+) needs input\b/;
@@ -41,6 +52,8 @@ const EMPTY_PROMPT = /^\s*❯\s*(?:(?:Message|Answer) @\S+…|Message @\S+ to wa
 // ends "· /tasks to see subagents · ? keys".
 const ENDED_TURN = /^\s*∀ \p{Lu}[\p{L}'-]* for \d+(?:s|m \d+s|h \d+m)(?: · [↑↓] [\d.]+[kmbtKMB]? tokens)?\s*$/u;
 const BUSY_FOOTER = /^\s*esc to /;
+// How long the turn has run so far: "∀ Biffing… (25s)", "(1m 3s · ↑ 55 tokens)", "(2h 5m · …)".
+const TURN_CLOCK = /^\s*∀ \S.* \((?=\d)(?:(\d+)h ?)?(?:(\d+)m ?)?(?:(\d+)s)?(?: · [^()]+)?\)\s*$/;
 const SEE_SUBAGENTS = / · \/tasks to see subagents · \? keys\s*$/;
 export const ASKING = /^needs input\b/;
 export const PAUSED = /^paused\b/;
@@ -63,11 +76,13 @@ function panelRow(text) {
   if (!row) return null;
   const [, cursor, nested, mark, name, rest] = row;
   const columns = rest ? rest.split(/ {2,}/) : [];
+  const model = columns.length > 2 ? PANEL_MODEL.exec(columns[0]) : null;
   return {
     cursor: cursor === "∀ ",
     nested: Boolean(nested),
     mark,
     name,
+    ...(model && { model: { id: model[1], level: model[2] ?? null } }),
     task: columns.length >= 2 ? columns[columns.length - 2] : null,
     state: columns.length ? columns[columns.length - 1] : null,
   };
@@ -107,22 +122,109 @@ export function agentPanel(screen) {
 /** @param {PanelRow} row */
 const waits = (row) => !row.nested && row.mark === WAITS;
 
+/**
+ * @param {Screen} screen
+ * @returns {{ at: number, name: string, parts: string[] } | null}
+ */
+function agentRule({ rows }) {
+  const at = rows.findIndex((row, i) => row.chrome && AGENT_RULE.test(row.text) && PROMPT.test(rows[i + 1]?.text ?? ""));
+  const rule = at < 0 ? null : AGENT_RULE.exec(rows[at].text);
+  return rule && { at, name: rule[1], parts: rule[2].split(" · ") };
+}
+
+// Which subagent is on the main screen, the same from one read to the next
+// and not the same for two with one name: its name and task. Null for main.
+/** @param {Screen} screen */
+export function agentOnScreen(screen) {
+  const rule = agentRule(screen);
+  return rule && `${rule.name} · ${rule.parts[0]}`;
+}
+
+// A panel row's state column: "needs input · 12s", "paused · 18s", "queued",
+// "waiting on bash · 1m", or while it runs its time and tokens ("14s · ↓ 52.3k
+// tokens", "running" at first), and how many messages wait for it (" · 2 queued").
+const STATE_COLUMN = /^(?:(needs input|paused|queued|running|stopping|waiting(?: on [^·]+?)?|done|failed|stopped)(?: · |$))?(?:(\d+[smh](?: \d+[ms])?)(?: · |$))?(?:↓ \S+ tokens(?: · |$))?(?:\d+ queued)?$/;
+/** @type {Record<string, [HelperState, string]>} */
+const HELPER_STATES = { "needs input": ["blocked", "Needs you"], paused: ["paused", "Paused"], queued: ["queued", "Queued"], stopping: ["working", "Stopping"], running: ["working", "Working"] };
+const AGENTS_COUNT = / · ↓ (\d+) agents?\b/;
+
+/**
+ * @param {PanelRow} row
+ * @returns {Helper | "finished" | null} null when its state can't be told
+ */
+function helperOf({ name, task, state, model }) {
+  const column = state ? STATE_COLUMN.exec(state) : null;
+  if (!column) return null;
+  const [, word = "running", time = null] = column;
+  if (ENDED.test(word)) return "finished";
+  const [kind, doing] = HELPER_STATES[word] ?? ["working", `${word[0].toUpperCase()}${word.slice(1)}`];
+  return { name, task, state: kind, doing, time, model: model ?? null };
+}
+
+// Main's subagents that are at work, waiting for you, paused or queued, as
+// Atomic's agent panel shows them while main is on screen. It shows a few rows
+// and its footer counts them all, so what it leaves out is known to be there.
+// Null when there is none, or no panel to read.
+/**
+ * @param {Screen} screen
+ * @returns {AtWork | null}
+ */
+export function subagentsAtWork(screen) {
+  const panel = agentPanel(screen);
+  if (!panel || agentRule(screen)) return null;
+  const read = panel.rows.filter((row) => !row.nested && row.name !== "main" && row.name !== "shell").map(helperOf);
+  const helpers = read.filter((each) => each !== null && each !== "finished");
+  const footer = screen.rows[footerAt(screen)]?.text ?? "";
+  const listed = AGENTS_COUNT.exec(footer);
+  const cut = read.includes(null) || screen.rows.some((row) => row.chrome && RUN_LIST_MORE.test(row.text));
+  const unseen = listed ? Math.max(0, Number(listed[1]) - read.filter(Boolean).length) : cut ? null : 0;
+  const asking = Math.max(helpers.filter((helper) => helper.state === "blocked").length, Number(NEEDS_INPUT.exec(footer)?.[1] ?? 0));
+  return helpers.length || asking ? { helpers, asking, unseen } : null;
+}
+
 // The subagent on the main screen, named by the prompt box's top rule
 // ("asker · ‹task› · needs input"); null while it is main's.
 /**
  * @param {Screen} screen
  * @returns {ShownAgent | null}
  */
-export function shownAgent({ rows }) {
-  const at = rows.findIndex((row, i) => row.chrome && AGENT_RULE.test(row.text) && PROMPT.test(rows[i + 1]?.text ?? ""));
-  const rule = at < 0 ? null : AGENT_RULE.exec(rows[at].text);
+export function shownAgent(screen) {
+  const rule = agentRule(screen);
   if (!rule) return null;
-  const [, name, rest] = rule;
-  const parts = rest.split(" · ");
-  const panel = rows.slice(at).flatMap((row) => (row.chrome ? (panelRow(row.text) ?? []) : []));
+  const { at, name, parts } = rule;
+  const panel = screen.rows.slice(at).flatMap((row) => (row.chrome ? (panelRow(row.text) ?? []) : []));
   const listed = panel.filter((row) => !row.nested && row.name === name);
   if (listed.length === 1 && listed[0].state) return { name, task: listed[0].task ?? parts[0], state: listed[0].state };
   return { name, task: parts[0], state: parts.length > 1 ? parts[parts.length - 1] : null };
+}
+
+// The model and thinking level of the agent on the main screen, from Atomic's
+// footer, which shows them only at rest. Null while it hides or cuts them.
+/**
+ * @param {Screen} screen
+ * @returns {Model | null}
+ */
+export function footerModel(screen) {
+  const footer = footerAt(screen);
+  const found = footer < 0 ? null : FOOTER_MODEL.exec(screen.rows[footer].text);
+  return found && found[1] !== NO_MODEL ? { id: found[1], level: found[2] ?? null } : null;
+}
+
+// The rows of Atomic's agent panel that may be the subagent on the main screen: those with its name.
+/** @param {Screen} screen */
+export function shownRows(screen) {
+  const rule = agentRule(screen);
+  return rule ? (agentPanel(screen)?.rows ?? []).filter((row) => !row.nested && row.name === rule.name) : [];
+}
+
+// The model of the subagent on the main screen from its panel row, unless another with its name has another model.
+/**
+ * @param {Screen} screen
+ * @returns {Model | null}
+ */
+export function panelModel(screen) {
+  const [model, ...others] = shownRows(screen).map((row) => row.model);
+  return model && others.every((other) => other?.id === model.id && other.level === model.level) ? model : null;
 }
 
 /**
@@ -204,6 +306,31 @@ const turnEnded = (screen) => {
   const first = screen.rows[screen.chromeStart]?.text ?? "";
   return ENDED_TURN.test(first) || isUsage(first);
 };
+
+// The turn of the agent on the main screen is over, as its own rows say: not
+// while it works, nor while a question is on screen.
+/** @param {Screen} screen */
+export function atRest(screen) {
+  const footer = footerAt(screen);
+  return footerModel(screen) !== null || (footer >= 0 && !BUSY_FOOTER.test(screen.rows[footer].text) && turnEnded(screen));
+}
+
+// How long the turn at work on the main screen has run, in ms, by Atomic's own clock; null when it shows none.
+/** @param {Screen} screen */
+export function turnClock({ rows, chromeStart }) {
+  const clock = TURN_CLOCK.exec(rows[chromeStart]?.text ?? "");
+  if (!clock) return null;
+  const [hours, minutes, seconds] = clock.slice(1).map((part) => Number(part ?? 0));
+  return ((hours * 60 + minutes) * 60 + seconds) * 1000;
+}
+
+// A subagent is on the main screen but not named there: Atomic's agent panel
+// is focused in the prompt box's place, its main row not marked as shown (●).
+/** @param {Screen} screen */
+export function hidesWho(screen) {
+  const panel = agentPanel(screen);
+  return Boolean(panel?.focused && panel.rows.some((row) => row.name === "main" && !row.nested && row.mark !== "●"));
+}
 
 // A panel Atomic 0.10.26 draws between its prompt box's rules in the
 // prompt's place (/usage, /model, /settings, /resume), its key hint last:

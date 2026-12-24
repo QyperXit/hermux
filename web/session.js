@@ -36,6 +36,7 @@ import { retryingText, terminalOfAgent } from "./terminals.js";
  * @property {{ gone?: true, error?: string } | null} missing
  * @property {Workspace | null} workspace
  * @property {{ text: string | null, error: string | null }} output
+ * @property {boolean} watching whether every change to the open Terminal's output is seen: it is streamed, or polled all the time
  * @property {boolean} sending
  */
 
@@ -80,9 +81,10 @@ function agentOf(terminal) {
  *   openStream: (path: string) => EventSourceLike,
  *   timers: Timers,
  *   opened: OpenedStore,
- * }} options
+ *   onUnwatched?: () => void,
+ * }} options `onUnwatched`: the open Terminal's output can change unseen until it is next read
  */
-export function createSession({ client, openStream, timers, opened }) {
+export function createSession({ client, openStream, timers, opened, onUnwatched = () => {} }) {
   /** @type {Map<string, Terminal>} */
   const panes = new Map();
   let agentList = emptyListing();
@@ -252,6 +254,7 @@ export function createSession({ client, openStream, timers, opened }) {
     } catch (error) {
       if (route.paneId !== paneId || pushedOutputCount !== pushed) return;
       output = { ...output, error: describeError(error, "Couldn't read this agent's output.").message };
+      onUnwatched();
     }
     changed("output");
   }
@@ -324,7 +327,10 @@ export function createSession({ client, openStream, timers, opened }) {
       if (!open || watchRequestedPane !== data.pane_id) return;
       const wasStreamed = serverStreamsWatched;
       serverStreamsWatched = data.streaming === true;
-      if (wasStreamed && !serverStreamsWatched) refreshOutput();
+      if (wasStreamed && !serverStreamsWatched) {
+        onUnwatched();
+        refreshOutput();
+      }
       return;
     }
     if (type === "output") {
@@ -349,6 +355,7 @@ export function createSession({ client, openStream, timers, opened }) {
   /** @param {boolean} healthy */
   function onStreamHealth(healthy) {
     streaming = healthy;
+    if (!healthy) onUnwatched();
     changed("screen");
     if (!visible) return;
     refreshList();
@@ -445,6 +452,7 @@ export function createSession({ client, openStream, timers, opened }) {
         missing: terminal || route.name !== "agent" ? null : missingHeader(),
         workspace: workspace && { id: workspace.id, label: workspace.label, terminals: terminalsOf(workspace) },
         output: { text: output.text, error: output.error },
+        watching: visible && !output.error && (outputStreamed() || streamDown()),
         sending,
       };
     },
@@ -481,6 +489,7 @@ export function createSession({ client, openStream, timers, opened }) {
 
     hidden() {
       visible = false;
+      onUnwatched();
       syncWatch();
       stream?.stop();
     },

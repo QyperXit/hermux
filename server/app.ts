@@ -1,7 +1,7 @@
 import { extname, resolve, sep } from "node:path";
 import { HerdrError, checkTarget, isRecord, type Herdr } from "./herdr";
 import type { LiveEvent, LiveEvents } from "./events";
-import { parseHistoryQuery, parseTableAnchors, type createHistory } from "./history";
+import { parseHistoryQuery, parseModelQuery, parseTableAnchors, type AgentModel, type createHistory } from "./history";
 import { parseSubscription } from "./push-store";
 import { attachmentHeader, type Files } from "./files";
 import type { Pictures } from "./pictures";
@@ -294,6 +294,13 @@ export function createApp({
     return history.page(paneId, query);
   }
 
+  async function agentModel(paneId: string, url: URL): Promise<AgentModel> {
+    const query = parseModelQuery(url.searchParams);
+    if (history) return history.model(paneId, query);
+    await herdr.get(paneId);
+    return { shown: null, session: null, seq: null, model: null, age: null };
+  }
+
   function terminalsApi(request: Request, url: URL, encodedPane: string | undefined, action: string | undefined): Promise<Response> {
     return collectionApi(
       request,
@@ -315,6 +322,7 @@ export function createApp({
             }
           },
         },
+        model: { GET: async (paneId) => json(await agentModel(paneId, url)) },
         prompt: {
           POST: async (paneId) => {
             const { body, text } = await textBody(request);

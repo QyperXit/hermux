@@ -79,6 +79,7 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
     readOutput: (paneId: string) => answer(`output ${paneId}`, () => `screen of ${paneId}`),
     readHistory: () => answer("history", () => ({ history: null, reason: "unavailable" as const })),
     readSavedTables: () => answer("saved tables", () => ({ tables: [] })),
+    readModel: () => answer("model", () => ({ shown: null, session: null, seq: null, model: null, age: null })),
     sendPrompt: (paneId: string, text: string, kind: string) => answer(`prompt ${paneId} ${kind} ${text}`, () => undefined),
     sendKeys: (paneId: string, keys: string[], kind: string) => answer(`keys ${paneId} ${kind} ${keys.join(" ")}`, () => undefined),
     watchOutput: (paneId: string, stream: string) => answer(`watch ${paneId} ${stream}`, () => undefined),
@@ -95,7 +96,9 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
     setInterval: (run: () => void, ms: number) => intervals.push({ run, ms, next: now + ms }),
   };
   const opened = memoryStorage();
+  let unwatched = 0;
   const session = createSession({
+    onUnwatched: () => unwatched++,
     client,
     openStream: (path) => {
       const source = new FakeSource(path);
@@ -117,6 +120,7 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
     changes,
     sources,
     failing,
+    unwatched: () => unwatched,
     stream: () => sources[sources.length - 1],
     hold(call: string) {
       const held: Held = {};
@@ -883,4 +887,35 @@ test("text chosen from a fresh read waits for the keys on their way and goes thr
   page.reset();
   expect(await page.session.sendChosenText(() => null)).toMatchObject({ status: "unchosen", error: null });
   expect(page.calls.filter((call) => call.startsWith("prompt"))).toEqual([]);
+});
+
+test("it says whether every change to the open output is seen, and tells at once when one could be missed", async () => {
+  const polled = setup({ route: { name: "agent", paneId: "w9:pD" } });
+  await flush();
+  expect(polled.session.snapshot().watching).toBe(true);
+  await polled.live();
+  // herdr's events are here but this output isn't streamed yet: at rest nothing re-reads it.
+  expect(polled.session.snapshot().watching).toBe(false);
+
+  for (const [name, breaks, mends] of [
+    ["the phone is locked", (page: Awaited<ReturnType<typeof streamedPage>>) => page.session.hidden(), (page) => page.session.visible()],
+    ["the stream is lost", (page) => page.stream().fail(0), () => {}],
+    ["the laptop stops streaming this output", (page) => page.stream().fire("watch", { pane_id: "w9:pD", streaming: false }), (page) => page.stream().fire("watch", { pane_id: "w9:pD", streaming: true })],
+  ] as [string, (page: Awaited<ReturnType<typeof streamedPage>>) => void, (page: Awaited<ReturnType<typeof streamedPage>>) => void][]) {
+    const page = await streamedPage();
+    expect([name, page.session.snapshot().watching]).toEqual([name, true]);
+    const before = page.unwatched();
+    breaks(page);
+    expect([name, page.unwatched() > before]).toEqual([name, true]);
+    mends(page);
+    await flush();
+    expect([name, page.session.snapshot().watching]).toEqual([name, true]);
+  }
+
+  const failing = await streamedPage();
+  failing.stream().fail(0);
+  const before = failing.unwatched();
+  failing.failing.set("output w9:pD", new Error("no answer"));
+  await failing.advance(2_000);
+  expect([failing.unwatched() > before, failing.session.snapshot().watching]).toEqual([true, false]);
 });

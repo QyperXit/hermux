@@ -10,6 +10,8 @@ It installs to your home screen as "Agents".
 | **Home**: who needs you, what finished, what's working | **Answer questions** by tapping an answer | **Send pictures**: camera or gallery |
 | <img src="docs/screenshots/picture-paths.png" alt="An agent's screen in the Reader, with view and copy keys after picture paths" width="240"> | <img src="docs/screenshots/viewer.png" alt="A picture from the computer opened full screen, 1 of 3" width="240"> | <img src="docs/screenshots/switcher.png" alt="The switcher listing every terminal in the agent's workspace" width="240"> |
 | **Reader**: picture paths get a view key | **Open computer pictures** full screen | **Switcher**: every terminal in the workspace |
+| <img src="docs/screenshots/subagents.png" alt="An agent's screen with its model at the top right and the list of its two working subagents open" width="240"> | <img src="docs/screenshots/all-terminals.png" alt="All terminals: every agent and shell, grouped by project" width="240"> | <img src="docs/screenshots/dark.png" alt="Home in the dark theme" width="240"> |
+| **Model and subagents**: who's working on what | **All terminals**, by project | **Dark theme** |
 
 The screenshots use the built-in sample data.
 
@@ -20,6 +22,7 @@ The screenshots use the built-in sample data.
 - **Reader.** An agent's screen as readable text. Scroll up to load its earlier messages. Links open in a new tab.
 - **Answer questions.** An agent's question shows as big answers to tap, including pick-several questions and sets of questions. "Type something" and "Chat about this" open the message box for your own words.
 - **Subagent questions.** When a subagent is waiting on you, its agent shows "Needs you" and a card opens the subagent's question in one tap; a strip names the subagent on screen and takes you back to the main chat.
+- **Model and subagents at a glance.** Under an agent's state you see its model and thinking level, also while it works. While its subagents run, one line says how many are working or which one needs you; tap it for each one's task, time and model.
 - **Keys.** Esc, Tab, arrows and Enter, number keys while an agent is asking, and a Ctrl+C you hold to send. You can add your own keys.
 - **Saved commands.** One-tap replies you write yourself, behind the "/" button in the message bar.
 - **Send pictures.** Attach screenshots, photos from your gallery or new ones from the camera, up to 10 in one message. The pictures are saved on the computer and their paths go into your message, so the agent can open them.

@@ -1,6 +1,7 @@
 import { createHttpClient, createPushClient } from "./api.js";
 import { homeLists, memoryStorage, recordOpened } from "./home.js";
 import { find, findAll, fitField, need } from "./dom.js";
+import { createAgentModel, drawAgentModel } from "./agent-model.js";
 import { createAnswering } from "./answering.js";
 import { createAttachment } from "./attach.js";
 import { composerHtml } from "./composer.js";
@@ -15,6 +16,7 @@ import { createMotion } from "./motion.js";
 import { createPictureViewer } from "./picture-viewer.js";
 import { attachPausedCard } from "./paused-card.js";
 import { attachQuestionCard } from "./question-card.js";
+import { createSubagentList, drawMark, drawSubagentLine, lineHtml, listHtml } from "./subagent-line.js";
 import { attachSubagentStrip, stripHtml } from "./subagent-strip.js";
 import { drawLive } from "./live-render.js";
 import { readLive, shellParts } from "./reader.js";
@@ -64,6 +66,7 @@ const session = createSession({
   openStream: (path) => new EventSource(path),
   timers: { setInterval: (run, ms) => setInterval(run, ms) },
   opened: openedStore,
+  onUnwatched: () => agentModel.lost(),
 });
 
 let quietUntil = 0;
@@ -90,6 +93,14 @@ const savedTables = createSavedTables({
   onFound: () => renderOutput(session.snapshot()),
 });
 
+const agentModel = createAgentModel({
+  client,
+  timers: { setTimeout: (run, ms) => window.setTimeout(run, ms), clearTimeout: (id) => window.clearTimeout(id), now: () => Date.now() },
+  onChange: () => drawModel(),
+});
+
+const subagents = createSubagentList({ page: () => app });
+
 const answering = createAnswering({
   session,
   liveScreen: () => liveScreen,
@@ -107,7 +118,7 @@ const notifyPanel = createNotifyPanel({ page: app, root: find(document, "#notify
 
 const keyBar = createKeyBar({ storage: localStorage });
 
-const presses = createPressGuard(window);
+const presses = createPressGuard(window, { at: (x, y) => document.elementFromPoint(x, y) });
 
 /** @param {string} text */
 const writeClipboard = async (text) => navigator.clipboard.writeText(text);
@@ -216,9 +227,13 @@ function renderTerminalScreen() {
           <button class="terminals-key" type="button" aria-haspopup="dialog" aria-controls="terminal-switcher" aria-expanded="false" hidden><span class="terminals-count"></span>${icon("i-chevron-down")}</button>
         </p>
       </div>
-      <span class="state"><span class="lamp" aria-hidden="true"></span>${icon("i-shell", "shell-glyph")}<span class="state-word"></span></span>
-    </header>${stripHtml()}
+      <div class="bar-side">
+        <p class="state"><span class="state-mark" aria-hidden="true"></span><span class="state-word"></span></p>
+        <p class="agent-model" hidden></p>
+      </div>
+    </header>${lineHtml()}${stripHtml()}
     <div class="output-wrap">
+      ${listHtml()}
       <div class="output" role="log" aria-label="Recent output" tabindex="0">
         <div class="history" role="group" aria-label="Earlier messages" hidden>
           <p class="history-note" aria-live="polite"></p>
@@ -253,22 +268,25 @@ function updateTerminalScreen(view) {
     sheet.close({ restoreFocus: false });
     earlier.leave();
     savedTables.leave();
+    agentModel.leave();
+    drawSubagentLine(app, null, subagents);
     need(app, ".identity-folder").textContent = "Terminal gone";
     need(app, ".identity-name").textContent = `Pane ${view.route.paneId} is no longer there.`;
     need(app, ".terminals-key").hidden = true;
     need(app, ".controls").hidden = true;
     need(app, ".notice").hidden = true;
-    need(app, ".state").hidden = true;
+    need(app, ".bar-side").hidden = true;
     return;
   }
   need(app, ".controls").hidden = false;
   need(app, ".notice").hidden = false;
-  need(app, ".state").hidden = false;
+  need(app, ".bar-side").hidden = false;
   const shell = isShell(terminal);
   if (!shell) recordOpened(openedStore, terminal);
   const [output, region, note, items, gap, join] = [".output", ".history", ".history-note", ".history-items", ".history-gap", ".history-join"].map((selector) => need(app, selector));
   earlier.open(terminal.pane_id, shell ? "shell" : "agent", { output, region, note, items, gap, join });
   savedTables.open(terminal.pane_id, shell ? "shell" : "agent");
+  agentModel.open(terminal.pane_id, terminal.kind);
   const { folder } = describeTerminal(terminal);
   const status = terminal.status;
   const siblings = view.workspace?.terminals ?? [];
@@ -284,15 +302,42 @@ function updateTerminalScreen(view) {
     need(app, ".terminals-count").textContent = terminalsLabel(siblings.length);
     key.setAttribute("aria-label", `${terminalsLabel(siblings.length)}. Switch terminal`);
   }
-  need(app, ".state").dataset.status = shell ? "shell" : String(status);
+  drawMark(need(app, ".state-mark"), shell ? "shell" : status && Object.hasOwn(STATE_WORDS, status) ? status : "unknown");
   const word = shell ? "Shell" : `${(status && STATE_WORDS[status]) ?? status}${terminal.since && status !== "idle" ? ` · ${duration(terminal.since)}` : ""}`;
   need(app, ".state-word").textContent = word;
   drawControls(view);
 }
 
+function drawModel() {
+  if (app.dataset.screen === "agent") drawAgentModel(app, agentModel.current());
+}
+
+// The subagent line and the strip come and go over the output, which gives
+// them the room: the text stays where it is on the screen. What changes places
+// takes no tap that was on its way to what was there.
 /** @param {Snapshot} view */
 function drawControls({ terminal, sending }) {
-  if (terminal) drawTerminalControls(app, { terminal, sending, screen: liveScreen }, { keyBar, attachment });
+  if (!terminal) return;
+  const output = need(app, ".output");
+  const place = () => {
+    const { top, bottom } = output.getBoundingClientRect();
+    const list = need(app, ".subagent-list");
+    const over = [".subagent-line", ".subagent-strip"].find((selector) => !need(app, selector).hidden);
+    return { top, bottom, over, listBottom: list.hidden ? top : list.getBoundingClientRect().bottom };
+  };
+  const before = place();
+  const { scrollTop } = output;
+  drawTerminalControls(app, { terminal, sending, screen: liveScreen, model: agentModel.current() }, { keyBar, attachment, subagents });
+  const after = place();
+  const moved = after.top - before.top;
+  if (moved) output.scrollTop = scrollTop + moved;
+  if (!moved && before.over === after.over && after.listBottom >= before.listBottom) return;
+  presses.partChanged({
+    top: before.over === after.over ? Math.min(before.listBottom, after.listBottom) : need(app, ".bar").getBoundingClientRect().bottom,
+    bottom: Math.max(before.listBottom, after.listBottom),
+    textBottom: after.bottom,
+    shift: Math.round(moved - (output.scrollTop - scrollTop)),
+  });
 }
 
 /** @param {Snapshot} view */
@@ -305,6 +350,7 @@ function renderOutput(view) {
   if (text === null) {
     liveScreen = null;
     drawLive(live, error ? [`<p class="output-empty">${escapeHtml(error)}</p>`, `<a class="link-key" href="#/">${icon("i-back")}Back to agents</a>`] : [`<p class="output-empty">Reading output…</p>`]);
+    agentModel.live(null, false);
     drawControls(view);
     return;
   }
@@ -323,6 +369,7 @@ function renderOutput(view) {
     savedTables.live(text, anchors, read);
     liveScreen = screen;
   }
+  agentModel.live(liveScreen, view.watching);
   drawControls(view);
   if (atBottom || !output.dataset.seen) {
     output.scrollTop = output.scrollHeight;
@@ -397,6 +444,7 @@ function bindTerminalScreen() {
   attachQuestionCard(app, answering.openQuestion);
   attachPausedCard(app, answering.showHelpers);
   attachSubagentStrip(app, answering.backToMain);
+  subagents.attach();
 
   const fit = () => fitField(textarea);
   textarea.addEventListener("input", fit);
@@ -480,6 +528,8 @@ session.subscribe((change) => {
     return;
   }
   renderOutput(view);
+  // Read again, though it reads the same: what the model line knows holds again.
+  if (view.output.text !== null && !view.output.error) agentModel.live(liveScreen, view.watching);
   noteStaleOutput(view);
 });
 
@@ -503,6 +553,7 @@ function onRouteChange() {
   fileSheet.close({ restoreFocus: false, popHistory: false });
   earlier.leave();
   savedTables.leave();
+  agentModel.leave();
   const from = shownRoute;
   const to = parseRoute(location.hash);
   shownRoute = to;

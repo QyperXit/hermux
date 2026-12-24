@@ -19,6 +19,21 @@ function footer(model, place) {
   return [RULE, "❯", RULE, `(anthropic) ${model} • ${place}`].join("\n");
 }
 
+// An agent at work with two subagents: Atomic's footer then hides its model.
+const AT_WORK = [
+  " ∀ Charting… (1m 20s · ↓ 2.9k tokens)",
+  "   ↑123.2k • ↓88.6k • CH96.2% • $1.197 (sub) • 36.3%/1.0M (auto)",
+  RULE,
+  "❯",
+  RULE,
+  "esc to interrupt · ↓ 2 agents · ? keys",
+  "",
+  "  ● main",
+  "  ◯ reviewer     anthropic/claude-opus-5-5 high      Check the CSV export totals  1m · ↓ 18.2k tokens",
+  "  ◯ test-writer  anthropic/claude-sonnet-5-5 medium  Add tests for leap weeks    48s · ↓ 9.1k tokens",
+].join("\n");
+const DASHBOARD_FOOTER = footer("claude-opus-5-5 high", "~/projects/usage-dashboard (fix/weekly-totals)");
+
 const SKETCHES = "/home/you/projects/hermux/sketches";
 
 /**
@@ -89,7 +104,7 @@ const outputs = {
     "",
     "Now checking the dashboard renders the same totals as the CSV export…",
     "",
-    footer("claude-opus-5-5 high", "~/projects/usage-dashboard (fix/weekly-totals)"),
+    AT_WORK,
   ].join("\n"),
   "wF:p1": [
     "I drew three sketches of the picture viewer, each labelled with its name:",
@@ -235,6 +250,8 @@ function setStatus(agent, status) {
   if (status === "done") agent.completion_seq = seq;
   if (status === "working") delete agent.completion_seq;
   agent.since = Date.now();
+  const output = outputs[agent.pane_id];
+  if (output && status !== "working") outputs[agent.pane_id] = output.replace(AT_WORK, DASHBOARD_FOOTER);
 }
 
 /**
@@ -243,7 +260,7 @@ function setStatus(agent, status) {
  */
 function appendOutput(paneId, text) {
   const current = outputs[paneId] ?? idleOutput(findAgent(paneId).cwd.split("/").pop());
-  const body = current.split(`\n${RULE}\n❯`)[0];
+  const body = current.split(`\n${AT_WORK}`)[0].split(`\n${RULE}\n❯`)[0];
   const tail = current.slice(body.length);
   outputs[paneId] = `${body}\n${text}${tail}`;
   const lastLine = text.split("\n").filter((line) => line.trim()).pop();
@@ -343,6 +360,11 @@ export function createSampleClient() {
     async readSavedTables() {
       await pause(80);
       return { tables: [] };
+    },
+
+    async readModel(paneId) {
+      await pause(80);
+      return { shown: null, session: null, seq: null, model: { id: "claude-opus-5-5", level: paneId === "w9:pD" ? "high" : "medium" }, age: null };
     },
 
     async sendPrompt(paneId, text) {

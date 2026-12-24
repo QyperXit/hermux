@@ -201,6 +201,11 @@ export function createHttpClient({ readTimeoutMs = READ_TIMEOUT_MS } = {}) {
       return read(`${terminalPath(paneId, "history")}?${query}`);
     },
 
+    async readModel(paneId, query = {}) {
+      const search = new URLSearchParams(Object.entries(query).map(([name, value]) => [name, String(value)])).toString();
+      return read(`${terminalPath(paneId, "model")}${search ? `?${search}` : ""}`);
+    },
+
     // `kind` is what the screen showed: "shell" or the agent kind. The server
     // checks the pane is still that just before sending.
     async sendPrompt(paneId, text, kind) {

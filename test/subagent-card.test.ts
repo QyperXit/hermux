@@ -21,14 +21,14 @@ function cardScreen() {
 }
 
 describe("the subagent card (sketch left)", () => {
-  test("sits above the keys: the lamp, \"‹name› is asking · ‹task›\", its question, and one Open ‹name›'s question button", () => {
+  test("sits above the keys: the needs-you shape, \"‹name› is asking · ‹task›\", its question, and one Open ‹name›'s question button", () => {
     const { screen, draw, card } = cardScreen();
     expect(card().shown).toBe(false);
     draw(waitingOf(A.WAITING_SCREEN));
     const controls = screen.root.querySelector(".controls")!;
     expect(controls.children[0]).toBe(card());
     expect(card().shown).toBe(true);
-    expect(card().querySelector(".lamp")!.getAttribute("data-status")).toBe("blocked");
+    expect(card().querySelector(".mark")!.className).toBe("mark mark-blocked");
     expect(card().querySelector(".question-card-heading")!.textContent).toBe("asker is asking · Call ask_user_question exactly once with header Roof,…");
     expect(card().querySelector(".question-card-heading strong")!.textContent).toBe("asker is asking");
     expect(card().querySelector(".question-card-text")!.textContent).toBe("Which roof should the shed get?");
@@ -134,21 +134,25 @@ describe("the strip while a subagent is on screen", () => {
     attachSubagentStrip(asPageElement(root), () => new Promise<void>((resolve) => backs.push(resolve)));
     const draw = (screen: string) => drawSubagentStrip(asPageElement(root), shownAgent(readScreen(screen)));
     const words = () => root.querySelector(".subagent-strip-words")!.textContent;
-    return { root, backs, draw, words, strip: () => root.querySelector(".subagent-strip")! };
+    const mark = () => root.querySelector(".subagent-strip .mark")!.className;
+    return { root, backs, draw, words, mark, strip: () => root.querySelector(".subagent-strip")! };
   }
 
-  test("names it, says what it does, and offers Back to main", () => {
-    const { draw, words, strip, root } = stripScreen();
+  test("names it, says what it does in words and as home's shape, and offers Back to main", () => {
+    const { draw, words, mark, strip, root } = stripScreen();
     draw(A.QUESTION_SCREEN);
     expect(strip().shown).toBe(true);
     expect(words()).toBe("asker is asking · Call ask_user_question exactly once with header Roof,…");
-    expect(root.querySelector(".subagent-strip .lamp")!.getAttribute("data-status")).toBe("blocked");
+    expect(mark()).toBe("mark mark-blocked");
     draw(A.SHOWN_PAUSED_SCREEN);
     expect(words()).toStartWith("worker is paused · Run the bash command");
+    expect(mark()).toBe("mark mark-paused");
     draw(A.SHOWN_WORKING_SCREEN);
     expect(words()).toStartWith("worker is working · Your whole task");
+    expect(mark()).toBe("mark mark-working");
     draw(A.NARROW_DONE_SCREEN);
     expect(words()).toStartWith("asker is done · ");
+    expect(mark()).toBe("mark mark-done");
     expect(root.querySelector(".subagent-strip-back")!.textContent).toBe("Back to main");
   });
 

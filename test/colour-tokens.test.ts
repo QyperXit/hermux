@@ -37,3 +37,25 @@ test("a question dialog's options use ink tokens only, never the orange signal",
   expect(optionRules.length).toBeGreaterThan(0);
   expect(optionRules.flatMap((rule) => rule.declarations.filter((declaration) => declaration.value.includes("--signal")).map((declaration) => `${rule.selector} { ${declaration.property}: ${declaration.value} }`))).toEqual([]);
 });
+
+test("a question's words read at 4.5:1 or better on its ground and on its answers, in both themes", () => {
+  const token = (name: string) => {
+    const [, light, dark] = new RegExp(`${name}: light-dark\\((#[0-9a-f]{6}), (#[0-9a-f]{6})\\)`).exec(css)!;
+    return { light, dark };
+  };
+  const luminance = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((at) => parseInt(hex.slice(at, at + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const groundOf = (selector: string) => /^var\((--[\w-]+)\)$/.exec(rulesOf(css).filter((rule) => rule.selector === selector).flatMap((rule) => rule.declarations).find(({ property }) => property === "background")?.value ?? "")?.[1];
+  const grounds = [".ask", ".ask-opt", ".ask-opt:active"].map(groundOf);
+  expect(grounds[0]).toBe("--asking");
+  for (const ground of grounds) {
+    for (const ink of ["--ink", "--ink-soft"]) {
+      for (const theme of ["light", "dark"] as const) {
+        const [high, low] = [luminance(token(ink)[theme]), luminance(token(ground!)[theme])].sort((a, b) => b - a);
+        expect([ground, ink, theme, (high + 0.05) / (low + 0.05) >= 4.5]).toEqual([ground, ink, theme, true]);
+      }
+    }
+  }
+});

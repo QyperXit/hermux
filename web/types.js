@@ -36,6 +36,7 @@
 /**
  * @typedef {import("../server/history").HistoryPage} HistoryPage
  * @typedef {import("../server/history").SavedTables} SavedTables
+ * @typedef {import("../server/history").AgentModel} AgentModel
  */
 
 /**
@@ -57,6 +58,10 @@
  * @property {(paneId: string, anchors: string[]) => Promise<SavedTables>} readSavedTables
  *   The tables in the Agent's latest saved messages with a row matching one of
  *   `anchors` (see `anchorOf` in table.js).
+ * @property {(paneId: string, query?: { kept?: string, seq?: number | null }) => Promise<AgentModel>} readModel
+ *   The model of the agent on this Terminal's screen, from its saved session.
+ *   `kept` is the session matched earlier in this turn, `seq` that answer's
+ *   when the page hasn't watched since.
  * @property {(paneId: string, text: string, kind: string) => Promise<void>} sendPrompt
  * @property {(paneId: string, keys: string[], kind: string) => Promise<void>} sendKeys
  * @property {(paneId: string, stream: string) => Promise<void>} watchOutput

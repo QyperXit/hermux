@@ -28,6 +28,10 @@ const MARK_WORDS = { ...STATE_WORDS, done: "Finished", shell: "Shell" };
 /** @param {string} state one of `agentState`'s, or "shell" */
 export const markHtml = (state) => `<span class="mark mark-${state}" role="img" aria-label="${MARK_WORDS[state]}">${icon(`i-mark-${state}`)}</span>`;
 
+// Only Atomic draws an agent panel, and only its saved session is read.
+/** @param {{ kind: string }} terminal */
+export const isAtomic = (terminal) => terminal.kind === "atomic";
+
 /** @param {{ kind: string }} terminal */
 export const isShell = (terminal) => terminal.kind === SHELL;
 

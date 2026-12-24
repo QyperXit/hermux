@@ -66,6 +66,14 @@ _Avoid_: question card (that is for a Subagent waiting for an answer)
 The card above the keys while a Subagent waits for an answer and no question is on the Live screen: "‹name› is asking · ‹its task›", its question when the main chat shows it, and Open ‹name›'s question, which brings that Subagent's chat, and its question, to the screen.
 _Avoid_: banner, prompt card, alert
 
+**Subagent line**:
+The line under the header while main is on Atomic's screen and it has Subagents at work, waiting for you, paused or queued: how many, or who needs you. A tap lists each one's name, state, time, task and model.
+_Avoid_: subagent strip (that names the one on screen), counter, badge
+
+**Model line**:
+The model and thinking level of the agent on Atomic's screen, under its state in the header: read from that screen, or while the screen hides them, from what it showed just before the turn or from its Session. Right for this turn, or not shown.
+_Avoid_: footer (that is Atomic's own row)
+
 **Subagent strip**:
 The strip under the header while a Subagent is on Atomic's screen: its name, what it is doing, and Back to main.
 _Avoid_: breadcrumb, tab
@@ -95,8 +103,8 @@ An Agent that completed since you last opened it in the app. Opening it makes it
 _Avoid_: done (herdr's word, which stays after you open it here), unread
 
 **Mark**:
-The small shape that shows an Agent's state on Home and All terminals: speech bubble (needs you), disc (working), tick (finished), two bars (Paused), dash (idle), dotted ring (unclear). A Shell has a prompt glyph.
-_Avoid_: lamp (the round light on the agent screen and in the switcher), badge, icon
+The small shape that shows an Agent's state on Home, All terminals and the agent screen: speech bubble (needs you), disc (working), tick (finished), two bars (Paused), dash (idle), dotted ring (unclear). A Shell has a prompt glyph.
+_Avoid_: lamp (the round light in the switcher and the note under a question), badge, icon
 
 **All terminals**:
 The list of every Terminal, by Project.

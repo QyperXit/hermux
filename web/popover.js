@@ -1,7 +1,7 @@
-import { find, need } from "./dom.js";
+import { find, findAll, need } from "./dom.js";
 
 /**
- * A popover over the message box and the button that opens it. A second tap on
+ * A popover and the button that opens it. A second tap on
  * the button, Esc or a tap outside closes it, with the focus back on the
  * button unless the tap took the focus somewhere else.
  * @param {object} options
@@ -10,8 +10,9 @@ import { find, need } from "./dom.js";
  * @param {string} options.popoverSelector
  * @param {(popover: HTMLElement) => HTMLElement} options.first what takes the focus when it opens
  * @param {() => boolean} [options.opening] called before it opens; false keeps it closed
+ * @param {string} [options.escapeFrom] the parts of the screen where Esc closes it
  */
-export function createPopover({ page, buttonSelector, popoverSelector, first, opening = () => true }) {
+export function createPopover({ page, buttonSelector, popoverSelector, first, opening = () => true, escapeFrom = ".composer" }) {
   let isOpen = false;
   /** @type {HTMLElement | null} */
   let outsideTapTarget = null;
@@ -65,11 +66,13 @@ export function createPopover({ page, buttonSelector, popoverSelector, first, op
         outsideTapTarget = drawn;
       }
       need(drawn, buttonSelector).addEventListener("click", () => (isOpen ? close() : open()));
-      need(drawn, ".composer").addEventListener("keydown", (event) => {
-        if (event.key !== "Escape" || !isOpen) return;
-        event.preventDefault();
-        close();
-      });
+      for (const part of findAll(drawn, escapeFrom)) {
+        part.addEventListener("keydown", (event) => {
+          if (event.key !== "Escape" || !isOpen) return;
+          event.preventDefault();
+          close();
+        });
+      }
     },
     close,
   };

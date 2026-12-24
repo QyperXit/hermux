@@ -2,6 +2,20 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.3.0] - 2026-12-24
+
+After updating, restart the server, so it can read an agent's model while the agent works.
+
+### Added
+
+- An Atomic agent's screen shows its model and thinking level at the top right, such as "Opus 5.6 · medium", even while it works and Atomic hides them. When hermux can't be sure which model it is, it shows nothing. That can happen when you open an agent in the middle of its work, until it next writes something.
+- While an agent has subagents working, waiting or paused, a line under the top bar says so, such as "2 subagents working" or "reviewer needs you". Tap it to see each one's name, task, state and time, and its model when Atomic shows it.
+
+### Changed
+
+- An agent's question and its answers sit on the same warm background as on the home screen.
+- The top bar, the strip for a subagent on screen and the card for a subagent's question use the home screen's state shapes.
+
 ## [1.2.0] - 2026-12-23
 
 After updating, restart the server: the new home screen needs it to show agents' questions.

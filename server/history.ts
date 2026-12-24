@@ -6,7 +6,7 @@
 import { Database } from "bun:sqlite";
 import { MAX_ANCHOR_CHARS, MAX_ANCHORS, holdsAnchor, pipeTables, withoutLinkTargets, type PipeTable } from "../web/pipe-table.js";
 import { plainText, readScreen } from "../web/screen.js";
-import { promptState, shownAgent } from "../web/subagents.js";
+import { agentOnScreen, promptState, shownAgent } from "../web/subagents.js";
 import { CONTROL, matchKey } from "../web/wrap.js";
 import { HerdrError, errorMessage, isRecord, parseJson, type Agent, type Herdr } from "./herdr";
 
@@ -40,6 +40,21 @@ type HistoryQuery = { before?: number; limit?: number; from?: number };
 // have a row with one of the asked anchors (see `anchorOf` in web/table.js).
 export type SavedTables = { tables: PipeTable[] };
 
+// The model and thinking level of the agent on Atomic's screen, from its saved
+// session; null when no one session is certain to be its. `shown` is which
+// agent that screen showed (see agentOnScreen in web/subagents.js), so the page
+// never puts a subagent's model on main or the other way round. `session` is
+// what the page may ask with again in this turn (see ModelQuery), `seq` herdr's
+// count then, and `age` how long ago, in ms, the model or level last changed.
+type LatestModel = { model: { id: string; level: string | null } | null; age: number | null };
+export type AgentModel = LatestModel & { shown: string | null; session: string | null; seq: number | null };
+
+// `kept`: the session this turn's screen matched before, for when its words
+// have scrolled off. The page vouches it is the same turn; when it wasn't
+// watching, it sends the `seq` of then: herdr counts on when an agent stops,
+// asks, or starts another session, so the same count is the same session.
+type ModelQuery = { kept?: string; seq?: number };
+
 const CANDIDATES_SQL =
   "SELECT id, internal FROM session_sessions WHERE cwd = ?1 ORDER BY internal, modified_at DESC LIMIT ?2";
 const ENTRIES_SQL =
@@ -51,6 +66,11 @@ const ENTRIES_SQL =
 // fork stores itself. An older store has no such table.
 const SEGMENTS_SQL =
   "SELECT source_id AS source, from_seq AS first, to_seq AS last, base_seq AS base FROM session_fork_segments WHERE session_id = ?1 ORDER BY base_seq DESC LIMIT ?2";
+// A session's latest change of model or thinking level can be tens of thousands
+// of entries back. Both are short, and the length of a long one costs no read of it.
+const SETTING_SQL =
+  "SELECT seq, entry_json AS json FROM session_entries WHERE session_id = ?1 AND seq > ?2 AND seq < ?3 AND octet_length(entry_json) < 4096 AND entry_json LIKE ?5 ORDER BY seq DESC LIMIT ?4";
+const SETTINGS = { model: '{"type":"model_change"%', level: '{"type":"thinking_level_change"%' };
 const MAX_SEGMENTS = 512;
 const LAST_SEQ_SQL = "SELECT last_seq FROM session_sessions WHERE id = ?1 LIMIT ?2";
 const PARENT_SQL = "SELECT json_extract(header_json, '$.parentSessionId') AS parent FROM session_sessions WHERE id = ?1 LIMIT ?2";
@@ -72,6 +92,8 @@ type Segment = { source: string; first: number; last: number; base: number };
 const isSegment = (row: unknown): row is Segment =>
   isRecord(row) && typeof row.source === "string" && [row.first, row.last, row.base].every((value) => Number.isSafeInteger(value));
 
+type ReadStored = (sessionId: string, after: number, before: number, limit: number) => EntryRow[];
+
 export function openSessionStore(path: string) {
   const db = new Database(path, { readonly: true });
   const candidates = db.query(CANDIDATES_SQL);
@@ -79,12 +101,15 @@ export function openSessionStore(path: string) {
   // The candidates last read that Atomic marks internal: a helper's own session.
   const internal = new Set<string>();
   // The rows `sessionId` stores itself with a seq between the two, newest first.
-  const stored = (sessionId: string, after: number, before: number, limit: number): EntryRow[] => {
-    if (limit <= 0 || before - after <= 1) return [];
-    const rows = entries.all(sessionId, after, before, limit);
-    if (!rows.every(isEntryRow)) throw new Error("Atomic's session store returned an entry the server couldn't read.");
-    return rows;
-  };
+  const storedBy =
+    (select: (...bounds: Parameters<ReadStored>) => unknown[]): ReadStored =>
+    (sessionId, after, before, limit) => {
+      if (limit <= 0 || before - after <= 1) return [];
+      const rows = select(sessionId, after, before, limit);
+      if (!rows.every(isEntryRow)) throw new Error("Atomic's session store returned an entry the server couldn't read.");
+      return rows;
+    };
+  const stored = storedBy((...bounds) => entries.all(...bounds));
   let segments: ReturnType<typeof db.query> | null | undefined;
   const segmentsOf = (sessionId: string): Segment[] => {
     if (segments === undefined) {
@@ -97,6 +122,23 @@ export function openSessionStore(path: string) {
     }
     return segments ? segments.all(sessionId, MAX_SEGMENTS).filter(isSegment) : [];
   };
+  // The session's entries as Atomic shows them, a fork's inherited ones
+  // read from the sessions that store them, under the fork's own seqs.
+  const across =
+    (read: ReadStored) =>
+    (sessionId: string, before: number, limit: number): EntryRow[] => {
+      const rows: EntryRow[] = [];
+      let upper = before;
+      for (const { source, first, last, base } of segmentsOf(sessionId)) {
+        const top = base + (last - first + 1);
+        rows.push(...read(sessionId, top, upper, limit - rows.length));
+        const shift = base + 1 - first;
+        rows.push(...read(source, first - 1, Math.min(upper, top + 1) - shift, limit - rows.length).map((row) => ({ ...row, seq: row.seq + shift })));
+        upper = Math.min(upper, base + 1);
+      }
+      rows.push(...read(sessionId, 0, upper, limit - rows.length));
+      return rows;
+    };
   return {
     db,
     candidates: (cwd: string) =>
@@ -111,20 +153,13 @@ export function openSessionStore(path: string) {
     // Only the entries the session stores itself (a fork's after its fork
     // point): a pane is matched by these, so a new fork doesn't match its parent's words.
     ownEntriesBefore: (sessionId: string, before: number, limit: number): EntryRow[] => stored(sessionId, 0, before, limit),
-    // The session's entries as Atomic shows them, a fork's inherited ones
-    // read from the sessions that store them, under the fork's own seqs.
-    entriesBefore: (sessionId: string, before: number, limit: number): EntryRow[] => {
-      const rows: EntryRow[] = [];
-      let upper = before;
-      for (const { source, first, last, base } of segmentsOf(sessionId)) {
-        const top = base + (last - first + 1);
-        rows.push(...stored(sessionId, top, upper, limit - rows.length));
-        const shift = base + 1 - first;
-        rows.push(...stored(source, first - 1, Math.min(upper, top + 1) - shift, limit - rows.length).map((row) => ({ ...row, seq: row.seq + shift })));
-        upper = Math.min(upper, base + 1);
-      }
-      rows.push(...stored(sessionId, 0, upper, limit - rows.length));
-      return rows;
+    entriesBefore: across(stored),
+    // The latest change of the session's model or thinking level after the seq
+    // `after`; only the session's own when that is one it stores itself.
+    latestSetting: (sessionId: string, setting: keyof typeof SETTINGS, after = 0): unknown => {
+      const read = storedBy((...bounds) => db.query(SETTING_SQL).all(...bounds, SETTINGS[setting]));
+      const [row] = after ? read(sessionId, after, Number.MAX_SAFE_INTEGER, 1) : across(read)(sessionId, Number.MAX_SAFE_INTEGER, 1);
+      return row?.json ? parseJson(row.json) : null;
     },
     lastSeq: (sessionId: string): number | null => {
       const row = db.query(LAST_SEQ_SQL).get(sessionId, 1);
@@ -283,6 +318,11 @@ function findJoin(messages: Iterable<Message>, screen: string): { message: Messa
   return { message: oldest.message, head: blocksOf(oldest.message, oldest.units.slice(0, end)) };
 }
 
+// A session's latest change of model and of thinking level, and how far it was read for them.
+type Settings = { lastSeq: number; model: unknown; level: unknown };
+const MAX_SETTINGS = 50;
+const MAX_SESSION_ID = 200;
+
 type ScanCursor = { lowestSeqRead: number; reachedSessionStart: boolean };
 
 export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Herdr; openStore: () => SessionStore; now?: () => number }) {
@@ -291,6 +331,7 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
   const matches = new Map<string, { cwd: string; session: string; screen: string; helper: boolean }>();
   const records = new Map<string, { lastSeq: number; own: Record<string, unknown>[] }>();
   const pausedMatches = new Map<string, { cwd: string; screen: string; session: string | null }>();
+  const settings = new Map<string, Settings>();
   const unmatched = new Map<string, { cwd: string; screen: string; reason: "no_match" | "ambiguous" }>();
 
   function getStore(): SessionStore | null {
@@ -345,6 +386,14 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
   const shows = (s: SessionStore, session: string, screen: string) => latestTextKeys(s, session).some((key) => screen.includes(key));
   const sessionsShown = (s: SessionStore, cwd: string, screen: string) => s.candidates(cwd).filter((session) => shows(s, session, screen));
 
+  function lookForSession(s: SessionStore, cwd: string, screen: string, main: boolean): string | "no_match" | "ambiguous" {
+    const shown = sessionsShown(s, cwd, screen);
+    const found = shown.length > 1 ? withoutNamedHelpers(s, shown) : shown;
+    if (found.length > 1) return "ambiguous";
+    // Main's chat only quotes a helper's words: a helper's session alone is not main's.
+    return found.length === 1 && !(main && s.isInternal(found[0])) ? found[0] : "no_match";
+  }
+
   function match(s: SessionStore, paneId: string, cwd: string, screen: string, main: boolean): string | "no_match" | "ambiguous" {
     // A helper's own session is matched again once the screen changes: main
     // may have come back, quoting the helper's words.
@@ -354,17 +403,10 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     const known = unmatched.get(paneId);
     if (known && known.cwd === cwd && known.screen === screen) return known.reason;
     unmatched.delete(paneId);
-    const shown = sessionsShown(s, cwd, screen);
-    const found = shown.length > 1 ? withoutNamedHelpers(s, shown) : shown;
-    // Main's chat only quotes a helper's words: a helper's session alone is not main's.
-    const quoted = found.length === 1 && main && s.isInternal(found[0]);
-    if (found.length !== 1 || quoted) {
-      const reason = found.length > 1 ? "ambiguous" : "no_match";
-      unmatched.set(paneId, { cwd, screen, reason });
-      return reason;
-    }
-    matches.set(paneId, { cwd, session: found[0], screen, helper: s.isInternal(found[0]) });
-    return found[0];
+    const found = lookForSession(s, cwd, screen, main);
+    if (found === "no_match" || found === "ambiguous") unmatched.set(paneId, { cwd, screen, reason: found });
+    else matches.set(paneId, { cwd, session: found, screen, helper: s.isInternal(found) });
+    return found;
   }
 
   function ownOf(s: SessionStore, session: string): Record<string, unknown>[] {
@@ -377,6 +419,33 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     }
     return known.own;
   }
+
+  // The session's latest model and thinking level, read again only from where
+  // it was last read to, and not at all while the session has nothing new.
+  function latestModel(s: SessionStore, session: string): LatestModel {
+    const lastSeq = s.lastSeq(session) ?? 0;
+    let known = settings.get(session);
+    if (known?.lastSeq !== lastSeq) {
+      const from = known && known.lastSeq < lastSeq ? known : { lastSeq: 0, model: null, level: null };
+      const latest = (setting: "model" | "level") => s.latestSetting(session, setting, from.lastSeq) ?? from[setting];
+      known = { lastSeq, model: latest("model"), level: latest("level") };
+      settings.delete(session);
+      settings.set(session, known);
+      for (const [oldest] of settings) if (settings.size > MAX_SETTINGS) settings.delete(oldest);
+    }
+    const { model, level } = known;
+    if (!isRecord(model) || typeof model.modelId !== "string") return { model: null, age: null };
+    const changed = [model, level].flatMap((entry) => (isRecord(entry) && typeof entry.timestamp === "string" ? [Date.parse(entry.timestamp)] : [])).filter(Number.isFinite);
+    return {
+      model: { id: clean(model.modelId), level: isRecord(level) && typeof level.thinkingLevel === "string" ? clean(level.thinkingLevel) : null },
+      age: changed.length ? now() - Math.max(...changed) : null,
+    };
+  }
+
+  // Sessions forked or cloned from this one with no words of their own to be
+  // matched by yet: a pane in one shows this one's words.
+  const silentForks = (s: SessionStore, cwd: string, session: string) =>
+    s.candidates(cwd).filter((other) => other !== session && !s.isInternal(other) && (s.sourcesOf(other).includes(session) || s.parentOf(other) === session) && !latestTextKeys(s, other).length);
 
   // `shown` without the helpers' own sessions, for Earlier messages and the
   // paused confirmation alike: a session is a helper's when
@@ -465,6 +534,39 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
       return { tables: [...found.values()] };
     },
 
+    // Nothing, and no error, whenever its session or model isn't certain. It
+    // looks afresh, apart from what Earlier messages remember of a pane.
+    async model(paneId: string, { kept, seq: keptAt }: ModelQuery = {}): Promise<AgentModel> {
+      const agent = await herdr.get(paneId);
+      const seq = agent.state_change_seq ?? null;
+      const nothing = { shown: null, session: null, seq, model: null, age: null };
+      if (agent.agent !== "atomic") return nothing;
+      const text = await herdr.read(paneId);
+      const shown = agentOnScreen(readScreen(text));
+      const unsure = { ...nothing, shown };
+      const s = getStore();
+      const cwd = folderOf(agent);
+      if (!s || !cwd) return unsure;
+      try {
+        const found = lookForSession(s, cwd, matchKey(text), showsMain(text));
+        // Main's words on a subagent's screen, or a subagent's on main's, are quoted there.
+        const isIts = (session: string) => s.isInternal(session) === (shown !== null);
+        const session = found !== "no_match" && found !== "ambiguous" && isIts(found) ? found : null;
+        const stillKept = kept !== undefined && found !== "ambiguous" && (keptAt === undefined || keptAt === seq) && s.candidates(cwd).includes(kept) && isIts(kept);
+        if (session !== null && !(stillKept && session === kept)) {
+          const latest = latestModel(s, session);
+          const forks = silentForks(s, cwd, session);
+          if (!forks.length) return { shown, session, seq, ...latest };
+          // Whichever of them it is, if they all have one model.
+          return forks.every((fork) => JSON.stringify(latestModel(s, fork).model) === JSON.stringify(latest.model)) ? { ...unsure, ...latest } : unsure;
+        }
+        return stillKept ? { shown, session: kept, seq, ...latestModel(s, kept) } : unsure;
+      } catch (error) {
+        console.error(error);
+        return unsure;
+      }
+    },
+
     // `from`: only messages with this seq or a later one (see `join`).
     async page(paneId: string, { before, limit = DEFAULT_PAGE, from = 0 }: HistoryQuery = {}): Promise<HistoryPage> {
       const [agent, text] = await Promise.all([herdr.get(paneId), herdr.read(paneId)]);
@@ -517,6 +619,15 @@ export function parseHistoryQuery(params: URLSearchParams): HistoryQuery {
     return Number(value);
   };
   return { before: number("before", Number.MAX_SAFE_INTEGER), limit: number("limit", MAX_PAGE), from: number("from", Number.MAX_SAFE_INTEGER) };
+}
+
+export function parseModelQuery(params: URLSearchParams): ModelQuery {
+  const kept = params.get("kept") ?? undefined;
+  const seq = params.get("seq") ?? undefined;
+  if ((kept !== undefined && (!kept || kept.length > MAX_SESSION_ID)) || (seq !== undefined && !/^[0-9]{1,15}$/.test(seq))) {
+    throw new HerdrError("bad_request", "`kept` must be a session's ID and `seq` a whole number.");
+  }
+  return { kept, seq: seq === undefined ? undefined : Number(seq) };
 }
 
 export function parseTableAnchors(params: URLSearchParams): string[] {

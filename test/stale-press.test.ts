@@ -3,20 +3,23 @@ import { memoryStorage } from "../web/home.js";
 import { terminalHref } from "../web/routes.js";
 import { createPressGuard } from "../web/stale-press.js";
 import * as A from "./support/atomic-0100";
+import { QUEUED_RUNNING_PANEL_SCREEN } from "./support/atomic-0122";
 import { declarations } from "./support/css";
 import { FakeSource } from "./support/event-source";
 import { fakeClock } from "./support/fake-clock";
 import { FakeDocument, FakeElement, FakeEvent, type FakeEventInit } from "./support/fake-dom";
 import { FOOTER } from "./support/screens";
 
-type PageEventInit = Omit<FakeEventInit, "pointerId"> & { pointerId?: number | null; pointerType?: string };
+type PageEventInit = Omit<FakeEventInit, "pointerId"> & { pointerId?: number | null; pointerType?: string; clientY?: number };
 
 class PageEvent extends FakeEvent {
   stopped = false;
   pointerType: string;
-  constructor(type: string, { pointerId, pointerType = "touch", ...init }: PageEventInit = {}) {
+  clientY: number;
+  constructor(type: string, { pointerId, pointerType = "touch", clientY = 0, ...init }: PageEventInit = {}) {
     super(type, init);
     this.pointerType = pointerType;
+    this.clientY = clientY;
     if (pointerId !== undefined) Object.assign(this, { pointerId });
   }
   stopPropagation() {
@@ -236,6 +239,75 @@ describe("the guard", () => {
   });
 });
 
+describe("the guard, when part of a screen that stays open changes places", () => {
+  const LINE = 64;
+  const TEXT = 112;
+  const KEYS = 700;
+  // The text runs from TEXT to KEYS, a 64px row for each of `rows`.
+  function screen() {
+    const page = fakeWindow();
+    const clock = { now: 1000 };
+    const doc = new FakeDocument();
+    doc.root.innerHTML = `<button id="line"></button><button id="key"></button>${[1, 2, 3, 4].map((n) => `<button id="answer${n}"><span></span></button>`).join("")}<p id="words"></p>`;
+    const by = (id: string) => doc.root.querySelector(`#${id}`)!;
+    let textTop = TEXT;
+    const at = (y: number) => (y >= KEYS ? by("key") : y < textTop ? (y >= LINE ? by("line") : null) : (doc.root.querySelector(`#answer${Math.floor((y - textTop) / 64) + 1}`) ?? by("words")));
+    const guard = createPressGuard(page as unknown as Window, { now: () => clock.now, at: (_, y) => at(y) as unknown as Element });
+    const lands = (y: number, pointerId: number) => {
+      const target = at(y);
+      return page.fire("click", { pointerId, detail: 1 }, target ?? undefined).stopped ? "nothing" : (target?.id ?? "nothing");
+    };
+    return {
+      clock,
+      down: (y: number, pointerId = 1) => void page.fire("pointerdown", { pointerId, clientY: y }, at(y) ?? undefined),
+      lift: (y: number, pointerId = 1) => lands(y, pointerId),
+      tap(y: number, pointerId = 2) {
+        page.fire("pointerdown", { pointerId, clientY: y }, at(y) ?? undefined);
+        return lands(y, pointerId);
+      },
+      // The line goes: the text takes its place, or stays put with more of it to see.
+      lineGoes(moves: boolean) {
+        if (moves) textTop = LINE;
+        guard.partChanged({ top: LINE, bottom: TEXT, textBottom: KEYS, shift: moves ? LINE - TEXT : 0 });
+      },
+    };
+  }
+
+  test("a tap on a key, Send or the message box is never dropped: held through it, or straight after it", () => {
+    for (const moves of [true, false]) {
+      const { down, lift, tap, lineGoes } = screen();
+      down(KEYS + 10);
+      lineGoes(moves);
+      expect([lift(KEYS + 10), tap(KEYS), tap(KEYS + 90)]).toEqual(["key", "key", "key"]);
+    }
+  });
+
+  test("a tap on an answer is dropped only where another answer was under the finger, and only for a moment", () => {
+    // Answer 1 was at 112 to 176 and is now at 64 to 128, answer 2 at 128 to 192, and so on.
+    for (const [y, now] of [[120, "answer1"], [140, "nothing"], [180, "answer2"], [200, "nothing"], [246, "answer3"], [650, "words"]] as const) {
+      const { down, lift, tap, lineGoes, clock } = screen();
+      down(y);
+      lineGoes(true);
+      expect([y, lift(y), tap(y)]).toEqual([y, now, now]);
+      clock.now += 300;
+      expect(tap(y)).not.toBe("nothing");
+    }
+    const { down, lift, tap, lineGoes } = screen();
+    down(200);
+    lineGoes(false);
+    expect([lift(200), tap(200), tap(400)]).toEqual(["answer2", "answer2", "words"]);
+  });
+
+  test("where the line was, a finger meant for it does nothing to what came there", () => {
+    const { down, lift, tap, lineGoes, clock } = screen();
+    down(90);
+    lineGoes(true);
+    expect([lift(90), tap(90)]).toEqual(["nothing", "nothing"]);
+    clock.now += 300;
+    expect(tap(90)).toBe("answer1");
+  });
+});
+
 const START = "w3:p1";
 const PATHS = "w1:p1";
 const QUESTION = "w1:p2";
@@ -253,6 +325,11 @@ const OUTPUTS: Record<string, string> = {
   [HELPERS]: A.TASKS_PAUSED_SCREEN,
   [SHOWN]: A.SHOWN_WORKING_SCREEN,
 };
+
+const BAR_PX = 64;
+const LINE_PX = 48;
+const STRIP_PX = 57;
+const OUTPUT_BOTTOM = 700;
 
 const globalNames = ["document", "window", "navigator", "location", "history", "localStorage", "EventSource", "fetch", "setInterval", "requestAnimationFrame", "Element", "HTMLElement", "HTMLMetaElement", "CSS", "Notification", "PushManager"] as const;
 
@@ -273,6 +350,8 @@ async function openPage() {
   const statuses: Record<string, string> = {};
   const intervals: (() => void)[] = [];
   const motion = { reduced: true };
+  const laptopModel: { now: { id: string; level: string } | null } = { now: { id: "claude-opus-5-6", level: "medium" } };
+  const under: { element: FakeElement | null } = { element: null };
   const permission = { permission: "default", requestPermission: async () => (permission.permission = "denied") };
   const sources: FakeSource[] = [];
 
@@ -306,6 +385,7 @@ async function openPage() {
     if (path.startsWith("api/files/info")) return { name: "report.pdf", size: 1200, modified: 0, kind: "application/pdf" };
     if (path === "api/uploads") return { path: PICTURE, name: "chart.png", size: 1200 };
     if (path.includes("/history")) return { history: null, reason: "unavailable" };
+    if (path.endsWith("/model")) return { shown: null, session: "s", seq: 1, model: laptopModel.now, age: 0 };
     return {};
   };
 
@@ -314,6 +394,7 @@ async function openPage() {
       body: doc.root,
       documentElement: new FakeElement("html", doc),
       visibilityState: "visible",
+      elementFromPoint: () => under.element,
       querySelector: (selector: string) => doc.root.querySelector(selector),
       querySelectorAll: (selector: string) => doc.root.querySelectorAll(selector),
       addEventListener: documentEvents.addEventListener,
@@ -361,11 +442,17 @@ async function openPage() {
   };
   for (const name of globalNames) Object.defineProperty(globalThis, name, { value: stubs[name], configurable: true, writable: true });
   // The only places told here are a list's rows, 48px each, and that of an agent
-  // that needs you, the first 400px of the page.
+  // that needs you, the first 400px of the page; and a Terminal's bar, output
+  // and list of subagents, the output under the subagent line or the strip.
   Object.assign(FakeElement.prototype, {
     getBoundingClientRect(this: FakeElement) {
       const top = -(window as unknown as Window).scrollY;
       if (this.hasAttribute("data-asks")) return { top, bottom: top + 400 };
+      const shown = (selector: string) => doc.root.querySelector(selector)?.shown;
+      const outputTop = BAR_PX + (shown(".subagent-line") ? LINE_PX : 0) + (shown(".subagent-strip") ? STRIP_PX : 0);
+      if (this.matches(".bar")) return { top: 0, bottom: BAR_PX };
+      if (this.matches(".output")) return { top: outputTop, bottom: OUTPUT_BOTTOM };
+      if (this.matches(".subagent-list")) return { top: outputTop, bottom: outputTop + this.children.length * 60 };
       const at = this.hasAttribute("data-move") ? doc.root.querySelectorAll("[data-move]").indexOf(this) * 48 : 0;
       return { top: at, bottom: at };
     },
@@ -388,7 +475,7 @@ async function openPage() {
     if (!found) throw new Error(`Nothing shown matches ${selector}`);
     return found;
   };
-  const down = (target: FakeElement, pointerId = 2) => void window.fire("pointerdown", { pointerId, detail: 0 }, target);
+  const down = (target: FakeElement, pointerId = 2, clientY = 0) => void window.fire("pointerdown", { pointerId, detail: 0, clientY }, target);
   // A click and what the browser itself does with one nobody prevented.
   const click = (target: FakeElement, init: PageEventInit) => {
     const event = window.fire("click", init, target);
@@ -403,9 +490,11 @@ async function openPage() {
   };
   return {
     doc,
+    under,
     clock,
     did,
     refusals,
+    laptopModel,
     motion,
     permission,
     find,
@@ -1170,6 +1259,161 @@ describe("the keys while the message box has the focus", () => {
     page.resize(FULL);
     expect(keysHidden()).toBe(false);
   });
+});
+
+describe("the subagent line comes and goes", () => {
+  const LINKS = `The report is ${PDF} now.${FOOTER}`;
+  const AT_WORK = `The report is ${PDF} now.\n${QUEUED_RUNNING_PANEL_SCREEN}`;
+  const show = (text: string) => page.refresh({ status: [START, "working"], output: [START, text] });
+  const line = () => page.doc.root.querySelector(".subagent-line")!;
+
+  // An output that scrolls as a browser's does, its content `height` px high.
+  async function scrolling(height: number, text = LINKS) {
+    await page.reset(terminalHref(START));
+    await show(text);
+    const output = page.find(".output");
+    let at = 0;
+    const max = () => Math.max(0, height - (output as unknown as HTMLElement).clientHeight);
+    Object.defineProperties(output, {
+      scrollHeight: { get: () => height },
+      clientHeight: { get: () => OUTPUT_BOTTOM - (output as unknown as HTMLElement).getBoundingClientRect().top },
+      scrollTop: { get: () => Math.min(at, max()), set: (top: number) => (at = Math.max(0, Math.min(top, max()))) },
+    });
+    return { output, max };
+  }
+  const goesBack = () => page.refresh({ status: [START, "idle"], output: [START, `Ready.${FOOTER}`] });
+
+  test("the text stays where it is on the screen: at the bottom at the bottom, scrolled up where it was", async () => {
+    const { output, max } = await scrolling(3000);
+    output.scrollTop = 500;
+    await show(AT_WORK);
+    expect([line().shown, output.scrollTop]).toEqual([true, 500 + LINE_PX]);
+    await show(LINKS);
+    expect([line().shown, output.scrollTop]).toEqual([false, 500]);
+    // Less above the bottom than the line is high.
+    await show(AT_WORK);
+    output.scrollTop = max() - 40;
+    const before = output.scrollTop;
+    await show(LINKS);
+    expect(output.scrollTop).toBe(before - LINE_PX);
+    for (const text of [AT_WORK, LINKS]) {
+      output.scrollTop = 3000;
+      const bottom = output.scrollTop;
+      expect(bottom).toBe(max());
+      await show(text);
+      expect(output.scrollTop).toBe(max());
+      expect(max()).not.toBe(bottom);
+    }
+    await goesBack();
+  });
+
+  test("a tap on its way to the line, or held there, does nothing to what is there once it has gone; the next one works, and the keys always do", async () => {
+    const file = () => page.find(".file-key");
+    const { output } = await scrolling(3000, AT_WORK);
+    output.scrollTop = 500;
+    page.down(line(), 2, BAR_PX + 20);
+    await show(LINKS);
+    page.lift(file());
+    await page.pass(100);
+    page.down(file(), 3, BAR_PX + 20);
+    page.lift(file(), 3);
+    await page.flush();
+    expect(page.did).toEqual([]);
+    page.down(page.find('.key[data-key="enter"]'), 3, OUTPUT_BOTTOM + 40);
+    page.lift(page.find('.key[data-key="enter"]'), 3);
+    await page.flush();
+    expect(page.did).toHaveLength(1);
+    await page.pass(400);
+    page.down(file(), 3, BAR_PX + 20);
+    page.lift(file(), 3);
+    await page.flush();
+    expect(page.state().layers).toEqual(["#file-root"]);
+    await goesBack();
+  });
+
+  test("a tap on what the text's move brought under the finger does nothing; in a text that stays put, or on what was there before too, it works", async () => {
+    for (const [height, before, opens] of [[3000, ".copy-key", true], [200, ".copy-key", false], [200, ".file-key", true]] as const) {
+      const { output } = await scrolling(height);
+      output.scrollTop = 500;
+      await show(AT_WORK);
+      page.under.element = page.find(before);
+      page.down(page.find(".file-key"), 2, 400);
+      page.lift(page.find(".file-key"));
+      await page.flush();
+      expect([height, before, page.state().layers]).toEqual([height, before, opens ? ["#file-root"] : []]);
+      await goesBack();
+    }
+  });
+
+  test("its list closes with the screen, and a tap where the list was does nothing when it closes by itself", async () => {
+    await scrolling(3000, AT_WORK);
+    page.tap(line());
+    const list = () => page.doc.root.querySelector(".subagent-list")!;
+    expect(list().shown).toBe(true);
+    page.down(list().children[1], 3, BAR_PX + LINE_PX + 100);
+    await show(LINKS);
+    expect(list().shown).toBe(false);
+    page.lift(page.find(".file-key"), 3);
+    await page.flush();
+    expect(page.did).toEqual([]);
+    await show(AT_WORK);
+    await page.pass(1000);
+    page.tap(line());
+    expect(list().shown).toBe(true);
+    page.go(terminalHref(PATHS));
+    await page.flush();
+    page.go(terminalHref(START));
+    await page.flush();
+    expect([line().shown, list().shown]).toEqual([true, false]);
+    await goesBack();
+  });
+});
+
+describe("the top bar", () => {
+  test("shows home's shape with the state's word, and the model under it, asked of the laptop only while Atomic hides it", async () => {
+    const bar = () => [page.find(".state .mark").className, page.find(".state-word").textContent, page.doc.root.querySelector(".model-words")?.textContent ?? null];
+    await page.reset(terminalHref(START));
+    expect(bar()).toEqual(["mark mark-idle", "Idle", "Opus 5.5 · high"]);
+    const mark = page.find(".state .mark");
+    await page.refresh({ output: [START, `More.${FOOTER}`] });
+    expect(page.find(".state .mark")).toBe(mark);
+    await page.refresh({ status: [START, "working"], output: [START, `More.${FOOTER.replace(/\(anthropic\).*/, "esc to interrupt · ? keys")}`] });
+    await page.flush();
+    expect(bar()).toEqual(["mark mark-working", "Working", "Opus 5.6 · medium"]);
+    await page.refresh({ status: [START, "idle"], output: [START, `Ready.${FOOTER}`] });
+    expect(bar()[2]).toBe("Opus 5.5 · high");
+  });
+});
+
+test("the model shown goes with the screen, and while the phone is locked: what was true may not be when you are back", async () => {
+  const HIDDEN = `More.${FOOTER.replace(/\(anthropic\).*/, "esc to interrupt · ? keys")}`;
+  const shown = () => page.doc.root.querySelector(".model-words")?.textContent ?? null;
+  for (const away of ["home", "locked", "unread"]) {
+    page.laptopModel.now = { id: "claude-opus-5-6", level: "medium" };
+    await page.reset(terminalHref(START));
+    await page.refresh({ status: [START, "working"], output: [START, HIDDEN] });
+    await page.flush();
+    expect([away, shown()]).toEqual([away, "Opus 5.6 · medium"]);
+    page.laptopModel.now = null;
+    if (away === "home") {
+      page.go(HOME);
+      await page.flush();
+      page.go(terminalHref(START));
+    } else if (away === "locked") {
+      await page.becomes("hidden");
+      expect(shown()).toBeNull();
+      await page.becomes("visible");
+    } else {
+      page.refusals.set(`api/terminals/${START}/output`, "no answer");
+      await page.refresh({});
+      expect(shown()).toBeNull();
+      page.refusals.clear();
+      await page.refresh({});
+    }
+    await page.flush();
+    expect<(string | null)[]>([away, shown()]).toEqual([away, null]);
+  }
+  await page.refresh({ status: [START, "idle"], output: [START, `Ready.${FOOTER}`] });
 });
 
 describe("a picture in a typed answer", () => {

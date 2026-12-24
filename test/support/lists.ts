@@ -14,6 +14,7 @@ export const snapshot = (over: Partial<Snapshot> = {}): Snapshot => ({
   missing: null,
   workspace: null,
   output: { text: null, error: null },
+  watching: false,
   sending: false,
   ...over,
 });

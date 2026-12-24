@@ -2,11 +2,11 @@ import { describe, expect, spyOn, test } from "bun:test";
 import { readFileSync, readdirSync, renameSync, statSync } from "node:fs";
 import { Database } from "bun:sqlite";
 import { dirname, resolve } from "node:path";
-import { STORE_RETRY_MS, createHistory, openSessionStore, type SessionStore } from "../server/history";
+import { STORE_RETRY_MS, createHistory, openSessionStore, type AgentModel, type SessionStore } from "../server/history";
 import { historyHtml } from "../web/history.js";
 import type { FakeAgent } from "./fake-herdr";
 import { makeHarness } from "./support/http";
-import { CWD, addEntries, addSession, makeStore, type Entry, type Session } from "./support/session-store";
+import { CWD, addEntries, addSession, bumpLastSeq, makeStore, type Entry, type Session } from "./support/session-store";
 import { FORK_LONG_TEXT, HELPER_ANSWER_TEXT } from "./support/atomic-01026";
 import { HARBOR_ASKER, HARBOR_MAIN, QUAY_FORK, QUAY_PARENT, QUAY_SEGMENTS } from "./support/atomic-01026-store";
 
@@ -667,6 +667,191 @@ describe.concurrent("Atomic 0.10.26: a finished helper's answer on main's screen
     const other = { ...HARBOR_ASKER, id: "harbor-other", internal: 0, header: { version: 4, id: "harbor-other", cwd: HARBOR } };
     const { get } = setup({ store: makeStore([{ ...HARBOR_MAIN, entries: HARBOR_MAIN.entries.filter((entry) => entry.customType !== "subagent-child") }, HARBOR_ASKER, other]), screens: { [PANE]: HELPER_ANSWER_TEXT }, agents: [agent(PANE, HARBOR)] });
     expect((await get(historyPath(PANE))).body).toEqual({ history: null, reason: "ambiguous" });
+  });
+});
+
+describe.concurrent("the model of the agent on Atomic's screen", () => {
+  const RULE = "─".repeat(40);
+  const modelPath = (pane: string) => `/api/terminals/${encodeURIComponent(pane)}/model`;
+  const model = (provider: string, modelId: string): Entry => ({ type: "model_change", provider, modelId });
+  const level = (thinkingLevel: string): Entry => ({ type: "thinking_level_change", thinkingLevel });
+  const MAIN_WORDS = "The weekly chart now groups by session start.";
+  const HELPER_WORDS = "Six of the eight weeks match the export so far.";
+  const working = (words: string, rule = RULE) => ` ${words}\n\n ∀ Charting… (1m 20s · ↓ 2.9k tokens)\n ↑1k • ↓2k • 3.0%/1.0M (auto)\n${rule}\n❯\n${RULE}\nesc to interrupt · ↓ 1 agent · ? keys`;
+  const HELPER_RULE = `${"─".repeat(8)} reviewer · Check the export ─`;
+  const main = (...settings: Entry[]): Session => ({ id: "main", entries: [model("anthropic", "claude-opus-5-6"), level("medium"), user("check the chart"), ...settings, assistant(text(MAIN_WORDS))] });
+  const helper: Session = { id: "helper", internal: 1, header: { internal: true }, entries: [model("anthropic", "claude-sonnet-5-6"), level("low"), assistant(text(HELPER_WORDS))] };
+  const answered = async (options: Parameters<typeof setup>[0]) => (await setup(options).get(modelPath(PANE))).body as AgentModel;
+  const read = async (options: Parameters<typeof setup>[0]) => {
+    const { shown, model } = await answered(options);
+    return { shown, model };
+  };
+
+  test("is the matched session's latest model and level, each wherever it was last changed", async () => {
+    const screens = { [PANE]: working(MAIN_WORDS) };
+    expect(await read({ store: makeStore([main()]), screens })).toEqual({ shown: null, model: { id: "claude-opus-5-6", level: "medium" } });
+    expect(await read({ store: makeStore([main(level("high"), model("openai", "gpt-5.6-codex"), level("xhigh"))]), screens })).toEqual({ shown: null, model: { id: "gpt-5.6-codex", level: "xhigh" } });
+    expect(await read({ store: makeStore([main(level("high"))]), screens })).toEqual({ shown: null, model: { id: "claude-opus-5-6", level: "high" } });
+  });
+
+  test("a change made later is found, whichever of the two changed", async () => {
+    const store = makeStore([main()]);
+    const { get } = setup({ store, screens: { [PANE]: working(MAIN_WORDS) } });
+    const now = async () => (await get(modelPath(PANE))).body.model;
+    expect(await now()).toEqual({ id: "claude-opus-5-6", level: "medium" });
+    addEntries(store, "main", 5, [level("max")]);
+    bumpLastSeq(store, "main", 5);
+    expect(await now()).toEqual({ id: "claude-opus-5-6", level: "max" });
+    addEntries(store, "main", 6, [model("anthropic", "claude-haiku-5-5"), assistant(text("ok"))]);
+    bumpLastSeq(store, "main", 7);
+    expect(await now()).toEqual({ id: "claude-haiku-5-5", level: "max" });
+  });
+
+  test("a subagent on screen has its own, and is named so the page can tell whose it is; main's words quoted by neither mix them up", async () => {
+    const store = makeStore([main(), helper]);
+    expect(await read({ store, screens: { [PANE]: working(HELPER_WORDS, HELPER_RULE) } })).toEqual({ shown: "reviewer · Check the export", model: { id: "claude-sonnet-5-6", level: "low" } });
+    expect(await read({ store, screens: { [PANE]: working(HELPER_WORDS) } })).toEqual({ shown: null, model: null });
+    expect(await read({ store, screens: { [PANE]: working(MAIN_WORDS, HELPER_RULE) } })).toEqual({ shown: "reviewer · Check the export", model: null });
+  });
+
+  test("main's own question, which hides its prompt, never shows the model of a helper it quotes", async () => {
+    const screen = ` ${HELPER_WORDS}\n\n ∀ Questions · Roof · 2s\n╭────────────────────╮\n│  Roof              │\n│                    │\n│ Which roof?        │\n│                    │\n│ ❯ 1. Flat          │\n│   2. Pitched       │\n╰────────────────────╯\n  ↑↓ select · enter choose · esc cancel`;
+    expect(await read({ store: makeStore([main(), helper]), screens: { [PANE]: screen } })).toEqual({ shown: null, model: null });
+  });
+
+  test("a fork has its parent's until it changes its own", async () => {
+    const words = "In the fork the lamp on the pier was painted green again.";
+    const parent: Session = { id: "parent", entries: [model("anthropic", "claude-opus-5-6"), level("medium"), user("a question"), assistant(text(MAIN_WORDS)), model("anthropic", "claude-haiku-5-5")] };
+    const segments = [{ session: "fork", source: "parent", from: 1, to: 4, base: 0 }];
+    const fork = (...own: Entry[]): Session => ({ id: "fork", firstSeq: 5, entries: [...own, assistant(text(words))] });
+    const screens = { [PANE]: working(words) };
+    expect((await read({ store: makeStore([parent, fork()], { segments }), screens })).model).toEqual({ id: "claude-opus-5-6", level: "medium" });
+    expect((await read({ store: makeStore([parent, fork(level("low"))], { segments }), screens })).model).toEqual({ id: "claude-opus-5-6", level: "low" });
+  });
+
+  test("nothing when no session matches, two do, the session records no model, the pane is another kind of agent, or there is no store", async () => {
+    const screens = { [PANE]: working(MAIN_WORDS) };
+    const nothing = { shown: null, model: null };
+    expect(await read({ store: makeStore([main()]), screens: { [PANE]: working("Something else entirely is on the screen.") } })).toEqual(nothing);
+    expect(await read({ store: makeStore([main(), { ...main(), id: "twin" }]), screens })).toEqual(nothing);
+    expect(await read({ store: makeStore([{ id: "main", entries: [level("high"), { type: "model_change", modelId: 7 }, assistant(text(MAIN_WORDS))] }]), screens })).toEqual(nothing);
+    expect(await read({ store: null, screens })).toEqual(nothing);
+    expect((await read({ store: makeStore([main()]), screens, agents: [{ ...agent(PANE), agent: "claude" }] })).model).toBeNull();
+  });
+
+  test("a level or model changed says how long ago, so the page can tell it from its own older reading", async () => {
+    const at = (entry: Entry, minutes: number) => ({ ...entry, timestamp: new Date(Date.now() - minutes * 60_000).toISOString() });
+    const minutes = async (...settings: Entry[]) => {
+      const { age } = await answered({ store: makeStore([{ id: "main", entries: [...settings, assistant(text(MAIN_WORDS))] }]), screens: { [PANE]: working(MAIN_WORDS) } });
+      return age === null ? null : Math.round(age / 60_000);
+    };
+    expect(await minutes(at(model("anthropic", "claude-opus-5-6"), 90), at(level("low"), 5))).toBe(5);
+    expect(await minutes(at(level("low"), 50), at(model("anthropic", "claude-opus-5-6"), 7))).toBe(7);
+    expect(await minutes(model("anthropic", "claude-opus-5-6"), { ...level("low"), timestamp: "soon" })).toBeNull();
+  });
+
+  describe("asked with the session matched earlier in the turn", () => {
+    const TOOLS = working("● Bash(bun test) and many rows of its output, with nothing the agent said.");
+    const OPUS = { shown: null, model: { id: "claude-opus-5-6", level: "medium" } };
+    const NOTHING = { shown: null, model: null };
+    const counted = (state_change_seq: number) => [{ ...agent(PANE), state_change_seq }];
+    const ask = async (options: { sessions?: Session[]; screen?: string; query: string; seq?: number }) => {
+      const { get } = setup({ store: makeStore(options.sessions ?? [main(), helper]), screens: { [PANE]: options.screen ?? TOOLS }, agents: counted(options.seq ?? 7) });
+      const { status, body } = await get(`${modelPath(PANE)}?${options.query}`);
+      return status === 200 ? { shown: body.shown, model: body.model } : status;
+    };
+
+    test("its model is read though the words are scrolled off, and a change made since shows", async () => {
+      const store = makeStore([main()]);
+      const { get } = setup({ store, screens: { [PANE]: TOOLS } });
+      const now = async () => (await get(`${modelPath(PANE)}?kept=main`)).body;
+      expect(await now()).toMatchObject({ ...OPUS, session: "main" });
+      addEntries(store, "main", 5, [level("high")]);
+      bumpLastSeq(store, "main", 5);
+      expect((await now()).model.level).toBe("high");
+      expect((await get(modelPath(PANE))).body).toMatchObject({ ...NOTHING, session: null });
+    });
+
+    test("another session matching replaces it, two matching drop it", async () => {
+      const words = "This one is about the harbour lamps instead.";
+      const other: Session = { id: "other", entries: [model("anthropic", "claude-haiku-5-5"), level("low"), assistant(text(words))] };
+      const sessions = [main(), other];
+      expect(await ask({ sessions, screen: working(words), query: "kept=main" })).toEqual({ shown: null, model: { id: "claude-haiku-5-5", level: "low" } });
+      expect(await ask({ sessions, screen: working(`${words}\n ${MAIN_WORDS}`), query: "kept=main" })).toEqual(NOTHING);
+    });
+
+    test("when the page wasn't watching, only while herdr's count is the one of then", async () => {
+      expect(await ask({ query: "kept=main&seq=7", seq: 7 })).toEqual(OPUS);
+      expect(await ask({ query: "kept=main&seq=7", seq: 9 })).toEqual(NOTHING);
+      expect(await ask({ query: "kept=main&seq=7", seq: 9, screen: working(MAIN_WORDS) })).toEqual(OPUS);
+    });
+
+    test("never a session of another folder, main's for a subagent, or a subagent's for main; a query that names none is refused", async () => {
+      expect(await ask({ sessions: [{ ...main(), cwd: "/home/you/elsewhere" }], query: "kept=main" })).toEqual(NOTHING);
+      expect(await ask({ query: "kept=helper" })).toEqual(NOTHING);
+      expect(await ask({ query: "kept=main", screen: working("rows", HELPER_RULE) })).toEqual({ ...NOTHING, shown: "reviewer · Check the export" });
+      for (const query of ["kept=", `kept=${"x".repeat(201)}`, "kept=main&seq=-1", "kept=main&seq=soon"]) expect([query, await ask({ query })]).toEqual([query, 400]);
+    });
+
+    test("Earlier messages match as strictly as ever, however often the model is asked for", async () => {
+      const both = working(`${MAIN_WORDS}\n The twin's own words are on this screen too.`);
+      for (const asked of [false, true]) {
+        const { get, setScreens } = setup({ store: makeStore([main(), { id: "twin", entries: [user("a twin"), assistant(text("The twin's own words are on this screen too."))] }]), screens: {} });
+        const earlier = async (screen: string) => {
+          if (asked) {
+            for (const between of [TOOLS, screen]) {
+              setScreens({ [PANE]: between });
+              await get(`${modelPath(PANE)}?kept=main`);
+            }
+          }
+          setScreens({ [PANE]: screen });
+          const { history, reason } = (await get(historyPath(PANE))).body;
+          return history?.session ?? reason;
+        };
+        expect([asked, await earlier(working(MAIN_WORDS)), await earlier(both), await earlier(TOOLS), await earlier(both)]).toEqual([asked, "main", "main", "no_match", "ambiguous"]);
+      }
+    });
+  });
+
+  test("a fork or clone with no words of its own yet shows its parent's: unsure, unless they have one model", async () => {
+    const parent: Session = { id: "parent", entries: [model("anthropic", "claude-opus-5-6"), level("high"), user("a question"), assistant(text(MAIN_WORDS))] };
+    const forked = async (own: Entry[], { linked = true, internal = 0 } = {}) => {
+      const fork: Session = { id: "fork", internal, firstSeq: 5, header: linked ? {} : { parentSessionId: "parent" }, entries: [user("try again"), ...own] };
+      const segments = linked ? [{ session: "fork", source: "parent", from: 1, to: 4, base: 0 }] : [];
+      const store = makeStore([parent, fork], { segments });
+      const { session, model } = await answered({ store, screens: { [PANE]: working(MAIN_WORDS) } });
+      return [session, model];
+    };
+    const opus = { id: "claude-opus-5-6", level: "high" };
+    expect(await forked([model("anthropic", "claude-haiku-5-5"), level("low")])).toEqual([null, null]);
+    expect(await forked([level("low")])).toEqual([null, null]);
+    expect(await forked([model("anthropic", "claude-haiku-5-5"), assistant(text("ok."))], { linked: false })).toEqual([null, null]);
+    expect(await forked([])).toEqual([null, opus]);
+    expect(await forked([level("low"), assistant(text("In the fork the lamp on the pier was painted green."))])).toEqual(["parent", opus]);
+    // A subagent of an older Atomic names main as its parent too.
+    expect(await forked([level("low")], { linked: false, internal: 1 })).toEqual(["parent", opus]);
+  });
+
+  test.serial("a store that can't be read is nothing too, not an error", async () => {
+    const store = makeStore([main()]);
+    const db = new Database(store);
+    db.run("ALTER TABLE session_entries RENAME COLUMN entry_json TO moved");
+    db.close();
+    const errors = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const { get } = setup({ store, screens: { [PANE]: working(MAIN_WORDS) } });
+      expect(await get(modelPath(PANE))).toMatchObject({ status: 200, body: { shown: null, session: null, model: null } });
+    } finally {
+      errors.mockRestore();
+    }
+  });
+
+  test("the route takes only GET, only with the right login, and says a pane that has gone is gone", async () => {
+    const { get, fake } = setup({ store: makeStore([main()]), screens: { [PANE]: working(MAIN_WORDS) } });
+    expect((await get(modelPath(PANE), { method: "POST" })).status).toBe(405);
+    expect((await get(modelPath(PANE), { login: null })).status).toBe(403);
+    expect(fake.calls()).toEqual([]);
+    expect((await get(modelPath("w9:p99"))).status).toBe(404);
   });
 });
 

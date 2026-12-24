@@ -1,11 +1,12 @@
 import { bindBusyClick, need } from "./dom.js";
 import { escapeHtml } from "./html.js";
+import { markHtml } from "./terminals.js";
 
 /** @typedef {import("./subagents.js").Waiting} Waiting */
 
 const cardHtml = () => `
       <section class="question-card" aria-labelledby="question-card-title" hidden>
-        <p class="question-card-title" id="question-card-title"><span class="lamp" data-status="blocked" aria-hidden="true"></span><span class="question-card-heading"></span></p>
+        <p class="question-card-title" id="question-card-title"><span class="state-mark" aria-hidden="true">${markHtml("blocked")}</span><span class="question-card-heading"></span></p>
         <p class="question-card-text"></p>
         <p class="question-card-note"></p>
         <button class="act act-dark question-card-open" type="button" aria-busy="false"><span class="question-card-label"></span><span class="visually-hidden question-card-target"></span></button>
