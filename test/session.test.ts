@@ -58,6 +58,7 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
   const calls: string[] = [];
   const holds = new Map<string, Held>();
   const failing = new Map<string, Error>();
+  const screens = new Map<string, string>();
   const answer = async <T>(call: string, value: () => T): Promise<T> => {
     calls.push(call);
     const held = holds.get(call);
@@ -76,7 +77,7 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
     listAgents: () => answer("agents", () => herdr.agents.map((row) => ({ ...row }))),
     listTerminals: () => answer("terminals", () => herdr.terminals()),
     listWorkspaceTerminals: (id: string) => answer(`workspace ${id}`, () => ({ workspace: dashboard, terminals: herdr.terminals() })),
-    readOutput: (paneId: string) => answer(`output ${paneId}`, () => `screen of ${paneId}`),
+    readOutput: (paneId: string) => answer(`output ${paneId}`, () => screens.get(paneId) ?? `screen of ${paneId}`),
     readHistory: () => answer("history", () => ({ history: null, reason: "unavailable" as const })),
     readSavedTables: () => answer("saved tables", () => ({ tables: [] })),
     readModel: () => answer("model", () => ({ shown: null, session: null, seq: null, model: null, age: null })),
@@ -91,9 +92,11 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
   };
   const sources: FakeSource[] = [];
   let now = 0;
-  const intervals: { run: () => void; ms: number; next: number }[] = [];
+  const intervals: { run: () => void; ms: number; next: number; once?: true }[] = [];
   const timers = {
     setInterval: (run: () => void, ms: number) => intervals.push({ run, ms, next: now + ms }),
+    setTimeout: (run: () => void, ms: number) => intervals.push({ run, ms, next: now + ms, once: true }),
+    clearTimeout: (id: number) => void (id && (intervals[id - 1].next = Infinity)),
   };
   const opened = memoryStorage();
   let unwatched = 0;
@@ -120,6 +123,7 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
     changes,
     sources,
     failing,
+    screens,
     unwatched: () => unwatched,
     stream: () => sources[sources.length - 1],
     hold(call: string) {
@@ -136,7 +140,7 @@ function setup({ route = { name: "home" } as Route, visible = true, sample = fal
         const due = intervals.filter((interval) => interval.next <= end).sort((a, b) => a.next - b.next)[0];
         if (!due) break;
         now = due.next;
-        due.next += due.ms;
+        due.next = due.once ? Infinity : due.next + due.ms;
         due.run();
         await flush();
       }
@@ -710,7 +714,7 @@ test("live output: the open Terminal is watched on the page's named stream; once
   await flush();
   expect(page.session.snapshot().output).toEqual({ text: "pushed one", error: null });
   page.reset();
-  await page.advance(10_000);
+  await page.advance(6_000);
   page.stream().fire("output", { pane_id: "w9:pD" });
   page.stream().fire("output", { pane_id: "w9:pD", text: "pushed two" });
   await flush();
@@ -817,7 +821,7 @@ test("live output: a watch request that fails is asked again later, and once str
   page.stream().fire("watch", { pane_id: "w9:pD", streaming: true });
   await flush();
   page.reset();
-  await page.advance(10_000);
+  await page.advance(4_000);
   expect(page.calls).toEqual([]);
 });
 
@@ -865,6 +869,74 @@ test("live output: herdr's events down doesn't stop a streamed Terminal; if its 
   page.stream().fail(CONNECTING);
   await flush();
   expect(page.count("output w9:pD")).toBe(1);
+});
+
+test("live output: a stream gone silent without closing is replaced: the list and the output are polled until the new one is Live, and it is watched there", async () => {
+  const page = await streamedPage();
+  page.stream().fire("heartbeat", {});
+  await page.advance(14_000);
+  expect(page.sources).toHaveLength(1);
+  page.reset();
+  await page.advance(1_000);
+  expect(page.sources.map((source) => source.closed)).toEqual([true, false]);
+  expect([page.count("agents") > 0, page.count("output w9:pD") > 0]).toEqual([true, true]);
+  page.screens.set("w9:pD", "written meanwhile");
+  page.reset();
+  await page.advance(6_000);
+  expect([page.count("agents"), page.count("output w9:pD")]).toEqual([2, 3]);
+  expect(page.session.snapshot().output.text).toBe("written meanwhile");
+  page.stream().fire("stream", { id: "s2" });
+  page.stream().fire("heartbeat", {});
+  await page.live();
+  expect(page.count("watch w9:pD s2")).toBe(1);
+  page.stream().fire("watch", { pane_id: "w9:pD", streaming: true });
+  page.stream().fire("output", { pane_id: "w9:pD", text: "written meanwhile" });
+  await flush();
+  page.reset();
+  for (let signals = 0; signals < 12; signals++) {
+    await page.advance(5_000);
+    page.stream().fire("heartbeat", {});
+  }
+  expect([page.sources.length, page.count("agents")]).toEqual([2, 0]);
+});
+
+test("live output: a streamed output is also re-read every 10 s; what no push brought shows and counts as unseen until then, but a push on its way wins", async () => {
+  const page = await streamedPage();
+  const shown = () => page.session.snapshot().output.text;
+  const push = (text: string) => page.stream().fire("output", { pane_id: "w9:pD", text });
+  page.screens.set("w9:pD", "one");
+  push("one");
+  page.reset();
+  const seen = page.unwatched();
+  await page.advance(20_000);
+  expect([page.calls, shown(), page.unwatched() - seen]).toEqual([["output w9:pD", "output w9:pD"], "one", 0]);
+
+  page.screens.set("w9:pD", "missed");
+  await page.advance(11_000);
+  expect([shown(), page.unwatched() - seen]).toEqual(["missed", 1]);
+
+  page.screens.set("w9:pD", "read before the push");
+  await page.advance(9_500);
+  push("pushed just after");
+  page.changes.length = 0;
+  await page.advance(5_000);
+  expect([shown(), page.changes, page.unwatched() - seen]).toEqual(["pushed just after", [], 1]);
+
+  page.reset();
+  page.session.open({ name: "home" });
+  await page.advance(30_000);
+  expect(page.count("output w9:pD")).toBe(0);
+});
+
+test("live output: a re-read that fails while streamed is tried again every 2 s, and its error goes with the next that works", async () => {
+  const page = await streamedPage();
+  page.screens.set("w9:pD", "pushed screen of w9:pD");
+  page.failing.set("output w9:pD", failure("server_unavailable", "herdr said: busy (server_unavailable)."));
+  await page.advance(10_000);
+  expect(page.session.snapshot().output).toEqual({ text: "pushed screen of w9:pD", error: "herdr said: busy (server_unavailable)." });
+  page.failing.clear();
+  await page.advance(2_000);
+  expect(page.session.snapshot().output).toEqual({ text: "pushed screen of w9:pD", error: null });
 });
 
 test("text chosen from a fresh read waits for the keys on their way and goes through the prompt path only when some is chosen", async () => {

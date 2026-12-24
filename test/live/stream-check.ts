@@ -47,7 +47,6 @@ async function openStream(headers: Record<string, string> = {}) {
   const controller = new AbortController();
   const response = await fetch(`${base}/api/events`, { headers: { "Tailscale-User-Login": LOGIN, ...headers }, signal: controller.signal });
   const events: { at: number; type: string; data: Record<string, unknown> }[] = [];
-  let comments = 0;
   let ended = false;
   if (response.status === 200 && response.body) {
     (async () => {
@@ -59,7 +58,6 @@ async function openStream(headers: Record<string, string> = {}) {
           for (let index = buffer.indexOf("\n\n"); index !== -1; index = buffer.indexOf("\n\n")) {
             const frame = buffer.slice(0, index);
             buffer = buffer.slice(index + 2);
-            if (frame.startsWith(":")) comments++;
             const type = frame.match(/^event: (.*)$/m)?.[1];
             const data = frame.match(/^data: (.*)$/m)?.[1];
             if (type && data) events.push({ at: Date.now(), type, data: JSON.parse(data) });
@@ -69,7 +67,7 @@ async function openStream(headers: Record<string, string> = {}) {
       ended = true;
     })();
   }
-  return { response, events, comments: () => comments, ended: () => ended, close: () => controller.abort() };
+  return { response, events, ended: () => ended, close: () => controller.abort() };
 }
 
 async function waitFor<T>(find: () => T | undefined, ms: number) {
@@ -171,10 +169,11 @@ try {
     pollMax: Math.max(...polled),
   });
 
-  // An idle stream stays open past Bun's 10 s idle timeout (the keep-alive comments).
-  const comments = stream.comments();
+  // An idle stream stays open past Bun's 10 s idle timeout (the heartbeats).
+  const heartbeats = () => stream.events.filter((event) => event.type === "heartbeat").length;
+  const before = heartbeats();
   await sleep(12_000);
-  check("an idle stream stays open past 12 s, kept alive by comments", !stream.ended() && stream.comments() > comments, { comments: stream.comments() - comments });
+  check("an idle stream stays open past 12 s, kept alive by heartbeats", !stream.ended() && heartbeats() > before, { heartbeats: heartbeats() - before });
   stream.close();
 
   writeFileSync(`${log}.state`, "exit");

@@ -1,4 +1,4 @@
-import { afterAll, afterEach, describe, expect, test } from "bun:test";
+import { afterAll, afterEach, describe, expect, jest, test } from "bun:test";
 import { createApp } from "../server/app";
 import { LIFECYCLE, createLiveEvents, herdrSocketPath, type LiveEvent, type LiveEvents } from "../server/events";
 import { createHerdr } from "../server/herdr";
@@ -218,7 +218,7 @@ describe("GET /api/events, the page's stream", () => {
     expect(response.headers.get("cache-control")).toBe("no-store");
     const reader = response.body!.getReader();
     let text = await readUntil(reader, (so) => so.includes("event: live"));
-    expect(text).toBe('retry: 2000\n\nevent: live\ndata: {"live":true}\n\n');
+    expect(text).toBe('retry: 2000\n\nevent: heartbeat\ndata: {}\n\nevent: live\ndata: {"live":true}\n\n');
     events.push("pane.agent_status_changed", { agent: "atomic", agent_status: "working", pane_id: "w1:p2", workspace_id: "w1" });
     text = await readUntil(reader, (so) => so.includes("event: output"));
     expect(text).toBe('event: change\ndata: {"changed":[{"pane_id":"w1:p2","agent_status":"working","agent":"atomic"}],"refetch":true}\n\nevent: output\ndata: {"pane_id":"w1:p2"}\n\n');
@@ -226,6 +226,22 @@ describe("GET /api/events, the page's stream", () => {
     text = await readUntil(reader, (so) => so.includes('{"live":true}'));
     expect(text).toBe('event: live\ndata: {"live":false}\n\nevent: live\ndata: {"live":true}\n\n');
     await reader.cancel();
+  });
+
+  test("signals the page as it opens, before it says live, then every 5 s: Bun would close it after 10 s idle", async () => {
+    const { request } = await appWithEvents();
+    jest.useFakeTimers();
+    try {
+      const reader = (await request()).body!.getReader();
+      await readUntil(reader, (so) => so.includes("event: live"));
+      for (let signals = 0; signals < 3; signals++) {
+        jest.advanceTimersByTime(5_000);
+        expect(await readUntil(reader, (so) => so !== "")).toBe("event: heartbeat\ndata: {}\n\n");
+      }
+      await reader.cancel();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test("403 without the right login, and no stream", async () => {

@@ -135,7 +135,7 @@ describe("watching a pane's output on the page's stream", () => {
   test("the stream names itself first; a watch for that name streams the pane's output, as the output endpoint returns it", async () => {
     const { watch, open, request, fake, debounced } = await setup();
     const page = await open();
-    expect(page.text.startsWith(`retry: 2000\n\nevent: stream\ndata: {"id":"${page.id}"}\n\nevent: live\n`)).toBe(true);
+    expect(page.text.startsWith(`retry: 2000\n\nevent: stream\ndata: {"id":"${page.id}"}\n\nevent: heartbeat\ndata: {}\n\nevent: live\n`)).toBe(true);
     expect(page.id).toMatch(/^[0-9a-f-]{36}$/);
     const response = await watch("POST", "w1:p1", page.id);
     expect([response.status, await response.json()]).toEqual([200, { ok: true }]);

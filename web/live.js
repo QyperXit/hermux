@@ -2,6 +2,8 @@ export const EVENTS_PATH = "api/events";
 // The browser reconnects a dropped stream by itself; a stream it gave up on (the
 // server answered something else) is opened again after REOPEN_MS.
 const REOPEN_MS = 5000;
+// The server signals every 5 s. A connection, or an attempt at one, can go silent without an error.
+const SILENCE_MS = 15_000;
 // EventSource.CLOSED: the browser won't reconnect this one.
 const CLOSED = 2;
 
@@ -11,6 +13,8 @@ const CLOSED = 2;
  * @property {() => void} close
  * @property {number} readyState
  */
+
+/** @typedef {{ setTimeout: (run: () => void, ms: number) => number, clearTimeout: (id: number) => void }} Timeouts */
 
 /**
  * A changed terminal as the server sends it: herdr's pane, status and kind.
@@ -39,13 +43,13 @@ function dataOf(event) {
  *   onEvent: (type: "change" | "output" | "watch", data: StreamEvent) => void,
  *   onStream?: (id: string | null) => void,
  *   reopenMs?: number,
+ *   timers: Timeouts,
  * }} options
  */
-export function createLiveStream({ open, onHealth, onEvent, onStream = () => {}, reopenMs = REOPEN_MS }) {
+export function createLiveStream({ open, onHealth, onEvent, onStream = () => {}, reopenMs = REOPEN_MS, timers }) {
   /** @type {EventSourceLike | null} */
   let source = null;
   let healthy = false;
-  /** @type {ReturnType<typeof setTimeout> | 0} */
   let timer = 0;
 
   /** @param {boolean} next */
@@ -55,14 +59,33 @@ export function createLiveStream({ open, onHealth, onEvent, onStream = () => {},
     onHealth(next);
   };
 
+  /** @param {() => void} run @param {number} ms */
+  function after(run, ms) {
+    timers.clearTimeout(timer);
+    timer = timers.setTimeout(run, ms);
+  }
+
+  function replace() {
+    stop();
+    start();
+  }
+
   function start() {
-    clearTimeout(timer);
-    timer = 0;
     if (source) return;
     const current = open(EVENTS_PATH);
     source = current;
+    let signalled = false;
+    after(replace, SILENCE_MS);
+    current.addEventListener("heartbeat", () => {
+      if (source !== current) return;
+      signalled = true;
+      after(replace, SILENCE_MS);
+    });
     current.addEventListener("live", (event) => {
-      if (source === current) setHealthy(dataOf(event).live === true);
+      if (source !== current) return;
+      // An older server answers, but never signals.
+      if (!signalled) timers.clearTimeout(timer);
+      setHealthy(dataOf(event).live === true);
     });
     current.addEventListener("stream", (event) => {
       const { id } = dataOf(event);
@@ -77,15 +100,15 @@ export function createLiveStream({ open, onHealth, onEvent, onStream = () => {},
       if (source !== current) return;
       onStream(null);
       setHealthy(false);
-      if (current.readyState !== CLOSED) return;
+      signalled = false;
+      if (current.readyState !== CLOSED) return after(replace, SILENCE_MS);
       source = null;
-      timer = setTimeout(start, reopenMs);
+      after(start, reopenMs);
     });
   }
 
   function stop() {
-    clearTimeout(timer);
-    timer = 0;
+    timers.clearTimeout(timer);
     if (source) onStream(null);
     source?.close();
     source = null;

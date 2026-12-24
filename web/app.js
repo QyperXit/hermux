@@ -64,7 +64,7 @@ const app = need(document, "#app");
 const session = createSession({
   client,
   openStream: (path) => new EventSource(path),
-  timers: { setInterval: (run, ms) => setInterval(run, ms) },
+  timers: { setInterval: (run, ms) => setInterval(run, ms), setTimeout: (run, ms) => window.setTimeout(run, ms), clearTimeout: (id) => window.clearTimeout(id) },
   opened: openedStore,
   onUnwatched: () => agentModel.lost(),
 });

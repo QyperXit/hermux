@@ -15,7 +15,7 @@ import { retryingText, terminalOfAgent } from "./terminals.js";
  * @typedef {import("./live.js").ChangedTerminal} ChangedTerminal
  * @typedef {import("./live.js").StreamEvent} StreamEvent
  * @typedef {{ name: "home" | "all", paneId?: undefined } | { name: "agent", paneId: string }} Route
- * @typedef {{ setInterval: (run: () => void, ms: number) => unknown }} Timers
+ * @typedef {import("./live.js").Timeouts & { setInterval: (run: () => void, ms: number) => unknown }} Timers
  * @typedef {"screen" | "output"} Change what the page redraws: the screen, or the Live screen alone
  */
 
@@ -47,6 +47,9 @@ import { retryingText, terminalOfAgent } from "./terminals.js";
 
 const LIST_REFRESH_MS = 3000;
 const OUTPUT_REFRESH_MS = 2000;
+const STREAMED_REFRESH_MS = 10_000;
+// How far a push can be behind a read of the same screen.
+const PUSH_LAG_MS = 1000;
 const WATCH_RETRY_MS = 5000;
 
 const READS_TERMINALS = new Set(["agent", "all"]);
@@ -247,12 +250,18 @@ export function createSession({ client, openStream, timers, opened, onUnwatched 
     const { paneId } = route;
     if (!paneId) return;
     const pushed = pushedOutputCount;
+    const overtaken = () => route.paneId !== paneId || pushedOutputCount !== pushed;
     try {
       const text = await client.readOutput(paneId);
-      if (route.paneId !== paneId || pushedOutputCount !== pushed) return;
+      if (overtaken()) return;
+      if (outputStreamed() && output.text !== null && output.text !== text) {
+        await new Promise((resolve) => timers.setTimeout(() => resolve(undefined), PUSH_LAG_MS));
+        if (overtaken()) return;
+        onUnwatched();
+      }
       output = { text, error: null };
     } catch (error) {
-      if (route.paneId !== paneId || pushedOutputCount !== pushed) return;
+      if (overtaken()) return;
       output = { ...output, error: describeError(error, "Couldn't read this agent's output.").message };
       onUnwatched();
     }
@@ -279,7 +288,7 @@ export function createSession({ client, openStream, timers, opened, onUnwatched 
   const outputReadFailed = () => Boolean(output.error);
 
   const listPollRuns = () => streamDown() || listReadFailed() || terminalsReadFailed();
-  const outputTimerRuns = () => route.name === "agent" && !outputStreamed() && (streamDown() || openTerminalBusy() || outputReadFailed());
+  const outputTimerRuns = () => route.name === "agent" && (outputReadFailed() || (!outputStreamed() && (streamDown() || openTerminalBusy())));
 
   /**
    * @param {number} ms
@@ -362,7 +371,7 @@ export function createSession({ client, openStream, timers, opened, onUnwatched 
     if (route.name === "agent") refreshOutput();
   }
 
-  const stream = client.isSample ? null : createLiveStream({ open: openStream, onHealth: onStreamHealth, onEvent: onStreamEvent, onStream: onStreamName });
+  const stream = client.isSample ? null : createLiveStream({ open: openStream, onHealth: onStreamHealth, onEvent: onStreamEvent, onStream: onStreamName, timers });
 
   /** @type {Map<Promise<Sent>, string>} */
   const keySends = new Map();
@@ -464,6 +473,7 @@ export function createSession({ client, openStream, timers, opened, onUnwatched 
       if (visible) stream?.start();
       every(LIST_REFRESH_MS, refreshList, listPollRuns);
       every(OUTPUT_REFRESH_MS, refreshOutput, outputTimerRuns);
+      every(STREAMED_REFRESH_MS, refreshOutput, outputStreamed);
       every(WATCH_RETRY_MS, syncWatch, () => true);
     },
 

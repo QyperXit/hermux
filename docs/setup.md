@@ -153,7 +153,7 @@ To see the stream from the laptop:
 curl -N -H 'Tailscale-User-Login: <you@example.com>' http://127.0.0.1:8787/api/events
 ```
 
-It prints `event: live` with `{"live":true}`, then a `change` event, and sometimes an `output` event, for each change, plus a `: keep-alive` line every 5 s.
+It prints `event: live` with `{"live":true}`, then a `change` event, and sometimes an `output` event, for each change, plus an `event: heartbeat` as it opens and every 5 s. When those stop for 15 s, the page drops the stream, polls, and opens a new one.
 
 The live check creates one disposable `--no-focus` tab and starts its own server on port 8791, never 8787. It times status changes through the stream and through the old 3 s poll, then closes the tab:
 

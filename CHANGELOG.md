@@ -2,6 +2,14 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.3.1] - 2026-12-24
+
+After updating, restart the server, so the page can tell when its live updates have stopped.
+
+### Fixed
+
+- An open agent's screen no longer stays frozen when live updates stop without the connection closing, for example after a network change. Before, new output, and even a message you had just sent, could stay hidden until you left the app and came back. Now hermux reconnects by itself after 15 seconds of silence, and also reads the open agent's screen again every 10 seconds. The home screen recovers the same way.
+
 ## [1.3.0] - 2026-12-24
 
 After updating, restart the server, so it can read an agent's model while the agent works.

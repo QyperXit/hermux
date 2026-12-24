@@ -1,8 +1,10 @@
 import { expect, test } from "bun:test";
 import { EVENTS_PATH, createLiveStream } from "../web/live.js";
 import { CLOSED, CONNECTING, FakeSource } from "./support/event-source";
+import { fakeClock } from "./support/fake-clock";
 
 function setup(reopenMs = 20) {
+  const clock = fakeClock();
   const sources: FakeSource[] = [];
   const health: boolean[] = [];
   const events: [string, unknown][] = [];
@@ -17,8 +19,9 @@ function setup(reopenMs = 20) {
     onEvent: (type, data) => events.push([type, data]),
     onStream: (id) => names.push(id),
     reopenMs,
+    timers: clock.timers,
   });
-  return { stream, sources, health, events, names, last: () => sources[sources.length - 1] };
+  return { stream, clock, sources, health, events, names, last: () => sources[sources.length - 1] };
 }
 
 test("the stream is healthy only once the server says herdr's events reach it; until then the page polls", () => {
@@ -79,17 +82,17 @@ test("a stream error falls back to polling at once; the browser's own reconnect 
   expect(health).toEqual([true, false, true]);
 });
 
-test("a stream the browser gave up on is opened again after a pause, and streams again when it answers", async () => {
-  const { stream, sources, health } = setup(20);
+test("a stream the browser gave up on is opened again after a pause, and streams again when it answers", () => {
+  const { stream, clock, sources, health } = setup(20);
   stream.start();
   sources[0].fire("live", { live: true });
   sources[0].fail(CLOSED);
   expect(health).toEqual([true, false]);
   expect(sources).toHaveLength(1);
-  await Bun.sleep(60);
+  clock.advance(60);
   expect(sources).toHaveLength(2);
   sources[1].fail(CLOSED);
-  await Bun.sleep(60);
+  clock.advance(60);
   expect(sources).toHaveLength(3);
   sources[2].fire("live", { live: true });
   expect(health).toEqual([true, false, true]);
@@ -98,8 +101,8 @@ test("a stream the browser gave up on is opened again after a pause, and streams
   expect(health).toEqual([true, false, true]);
 });
 
-test("a hidden page closes the stream (and polls nothing while hidden); shown again it opens a new one", async () => {
-  const { stream, sources, health } = setup(20);
+test("a hidden page closes the stream (and polls nothing while hidden); shown again it opens a new one", () => {
+  const { stream, clock, sources, health } = setup(20);
   stream.start();
   sources[0].fire("live", { live: true });
   stream.stop();
@@ -111,6 +114,87 @@ test("a hidden page closes the stream (and polls nothing while hidden); shown ag
   expect(health).toEqual([true, false, true]);
   sources[1].fail(CLOSED);
   stream.stop();
-  await Bun.sleep(60);
+  clock.advance(60);
   expect(sources).toHaveLength(2);
+});
+
+test("a stream whose signal stops for 15 s is closed and a new one opened at once; one that only signals stays, and the closed one is no longer heard", () => {
+  const { stream, clock, sources, health, events, names } = setup();
+  const open = () => sources.filter((source) => !source.closed).length;
+  stream.start();
+  sources[0].fire("stream", { id: "first" });
+  sources[0].fire("heartbeat", {});
+  sources[0].fire("live", { live: true });
+  for (let signals = 0; signals < 60; signals++) {
+    clock.advance(5_000);
+    sources[0].fire("heartbeat", {});
+  }
+  expect([sources.length, health]).toEqual([1, [true]]);
+  clock.advance(10_000);
+  stream.start();
+  clock.advance(4_999);
+  expect([sources.length, health]).toEqual([1, [true]]);
+  clock.advance(1);
+  expect(sources.map((source) => source.closed)).toEqual([true, false]);
+  expect([health, names]).toEqual([[true, false], ["first", null]]);
+
+  sources[1].fire("heartbeat", {});
+  clock.advance(10_000);
+  for (const [type, data] of [["heartbeat", {}], ["stream", { id: "late" }], ["live", { live: true }], ["output", { pane_id: "w1:p1", text: "late" }]] as const) sources[0].fire(type, data);
+  sources[0].fail(CLOSED);
+  expect([health, names, events]).toEqual([[true, false], ["first", null], []]);
+  clock.advance(5_000);
+  expect([sources.length, open()]).toEqual([3, 1]);
+  sources[2].fire("heartbeat", {});
+  sources[2].fire("live", { live: true });
+  expect(health).toEqual([true, false, true]);
+  clock.advance(15_000);
+  expect([health, sources.length, open()]).toEqual([[true, false, true, false], 4, 1]);
+});
+
+test("a server that sends no signal is never taken for silent, also when it answers a reconnect of a stream that had one", () => {
+  const { stream, clock, sources, health } = setup();
+  stream.start();
+  sources[0].fire("live", { live: true });
+  clock.advance(600_000);
+  expect([sources.length, health]).toEqual([1, [true]]);
+  sources[0].fire("heartbeat", {});
+  sources[0].fail(CONNECTING);
+  sources[0].fire("live", { live: true });
+  clock.advance(600_000);
+  expect([sources.length, health]).toEqual([1, [true, false, true]]);
+});
+
+test("a connection that never answers is given up for a new one after 15 s, the browser's own reconnect too", () => {
+  const { stream, clock, sources } = setup();
+  stream.start();
+  clock.advance(15_000);
+  expect(sources.map((source) => source.closed)).toEqual([true, false]);
+  sources[1].fire("live", { live: true });
+  clock.advance(60_000);
+  sources[1].fail(CONNECTING);
+  clock.advance(14_999);
+  expect(sources).toHaveLength(2);
+  clock.advance(1);
+  expect(sources.map((source) => source.closed)).toEqual([true, true, false]);
+});
+
+test("a hidden page's silence is not counted, nor carried over to the stream opened when it is shown again", () => {
+  const { stream, clock, sources, health } = setup();
+  stream.start();
+  sources[0].fire("heartbeat", {});
+  clock.advance(10_000);
+  stream.stop();
+  clock.advance(60_000);
+  expect(sources).toHaveLength(1);
+  stream.start();
+  sources[1].fire("heartbeat", {});
+  sources[1].fire("live", { live: true });
+  clock.advance(10_000);
+  stream.stop();
+  stream.start();
+  sources[2].fire("heartbeat", {});
+  sources[2].fire("live", { live: true });
+  clock.advance(14_999);
+  expect([sources.map((source) => source.closed), health]).toEqual([[true, true, false], [true, false, true]]);
 });

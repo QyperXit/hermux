@@ -68,7 +68,7 @@ const BUN_IDLE_TIMEOUT_S = 10;
 const RETRY_MS = 2_000;
 const HEARTBEAT_MS = (BUN_IDLE_TIMEOUT_S * 1000) / 2;
 
-type StreamEvent = LiveEvent | WatchEvent | { type: "stream"; id: string };
+type StreamEvent = LiveEvent | WatchEvent | { type: "stream"; id: string } | { type: "heartbeat" };
 
 const sseFrame = ({ type, ...data }: StreamEvent) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 
@@ -90,8 +90,11 @@ function eventStream(request: Request, events: EventFeed, attach: (send: (event:
       };
       send(`retry: ${RETRY_MS}\n\n`);
       const detach = attach((event) => send(sseFrame(event)));
+      const signal = () => send(sseFrame({ type: "heartbeat" }));
+      // Before `live`: a stream the page takes for healthy has signalled, so its silence is noticed.
+      signal();
       const unsubscribe = events.subscribe((event) => send(sseFrame(event)));
-      const heartbeat = setInterval(() => send(": keep-alive\n\n"), HEARTBEAT_MS);
+      const heartbeat = setInterval(signal, HEARTBEAT_MS);
       cleanup = () => {
         if (!open) return;
         open = false;

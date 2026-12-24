@@ -67,7 +67,7 @@ async function phone(atomic: string, { live = atomic as string | null } = {}) {
     openStream: () => {
       throw new Error("no stream here");
     },
-    timers: { setInterval: () => 0 },
+    timers: { ...clock.timers, setInterval: () => 0 },
     opened: memoryStorage(),
   });
   const page = {
