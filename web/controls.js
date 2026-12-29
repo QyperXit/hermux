@@ -12,15 +12,16 @@ import { isAtomic, isShell, sendTarget } from "./terminals.js";
  * @typedef {import("./types.js").Terminal} Terminal
  * @typedef {import("./screen.js").Screen} Screen
  * @typedef {import("./subagents.js").Model} Model
+ * @typedef {import("./subagents.js").Helper} Helper
  * @typedef {{ setHidden: (hidden: boolean) => void }} ClosesWithTheBox
  */
 
 /**
  * @param {HTMLElement} page the Terminal screen
- * @param {{ terminal: Terminal, sending: boolean, screen: Screen | null, model: Model | null }} state
+ * @param {{ terminal: Terminal, sending: boolean, screen: Screen | null, model: Model | null, ofHelper: (helper: Helper) => Model | null }} state `ofHelper`: a listed subagent's model
  * @param {{ keyBar: ClosesWithTheBox, attachment: ClosesWithTheBox, subagents: import("./subagent-line.js").SubagentList }} parts
  */
-export function drawTerminalControls(page, { terminal, sending, screen, model }, { keyBar, attachment, subagents }) {
+export function drawTerminalControls(page, { terminal, sending, screen, model, ofHelper }, { keyBar, attachment, subagents }) {
   const agentScreen = isShell(terminal) ? null : screen;
   const question = screen?.question ?? null;
   const shown = agentScreen ? shownAgent(agentScreen) : null;
@@ -32,7 +33,8 @@ export function drawTerminalControls(page, { terminal, sending, screen, model },
   const paused = terminal.status === "paused" && agentScreen !== null && !question && !waiting && !shown;
   drawPausedCard(page, { shown: paused, listed: Boolean(agentScreen && taskRows(agentScreen)), draft });
   drawSubagentStrip(page, shown);
-  drawSubagentLine(page, agentScreen && isAtomic(terminal) ? subagentsAtWork(agentScreen) : null, subagents);
+  const atWork = agentScreen && isAtomic(terminal) ? subagentsAtWork(agentScreen) : null;
+  drawSubagentLine(page, atWork && { ...atWork, helpers: atWork.helpers.map((helper) => ({ ...helper, model: ofHelper(helper) })) }, subagents);
   drawAgentModel(page, model);
   page.classList.toggle("has-question", Boolean(question));
   page.classList.toggle("has-subagent-card", Boolean(waiting));

@@ -1,7 +1,7 @@
 import { createHttpClient, createPushClient } from "./api.js";
 import { homeLists, memoryStorage, recordOpened } from "./home.js";
 import { find, findAll, fitField, need } from "./dom.js";
-import { createAgentModel, drawAgentModel } from "./agent-model.js";
+import { createAgentModel } from "./agent-model.js";
 import { createAnswering } from "./answering.js";
 import { createAttachment } from "./attach.js";
 import { composerHtml } from "./composer.js";
@@ -309,7 +309,7 @@ function updateTerminalScreen(view) {
 }
 
 function drawModel() {
-  if (app.dataset.screen === "agent") drawAgentModel(app, agentModel.current());
+  if (app.dataset.screen === "agent") drawControls(session.snapshot());
 }
 
 // The subagent line and the strip come and go over the output, which gives
@@ -327,7 +327,7 @@ function drawControls({ terminal, sending }) {
   };
   const before = place();
   const { scrollTop } = output;
-  drawTerminalControls(app, { terminal, sending, screen: liveScreen, model: agentModel.current() }, { keyBar, attachment, subagents });
+  drawTerminalControls(app, { terminal, sending, screen: liveScreen, model: agentModel.current(), ofHelper: agentModel.ofHelper }, { keyBar, attachment, subagents });
   const after = place();
   const moved = after.top - before.top;
   if (moved) output.scrollTop = scrollTop + moved;

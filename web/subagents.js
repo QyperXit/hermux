@@ -1,5 +1,6 @@
 import { CURSOR_MARK, isCursorMark, movesTo } from "./agent-question.js";
 import { AGENT_RULE, FOOTER, PROMPT, RUN_LIST_MORE, focusedRuns, isRule, isUsage } from "./screen.js";
+import { matchKey } from "./wrap.js";
 
 /**
  * @typedef {import("./screen.js").Screen} Screen
@@ -12,6 +13,7 @@ import { AGENT_RULE, FOOTER, PROMPT, RUN_LIST_MORE, focusedRuns, isRule, isUsage
  * @typedef {{ cursor: boolean, mark: string, name: string, task: string | null, state: string | null, at: number }} TaskRow
  * @typedef {"blocked" | "working" | "paused" | "queued"} HelperState
  * @typedef {{ name: string, task: string | null, state: HelperState, doing: string, time: string | null, model: Model | null }} Helper `doing`: its state in words
+ * @typedef {{ name: string, task: string | null, model: Model | null, relaunched?: boolean }} SavedHelper `relaunched`: unless it is surely in its first run; as Atomic's saved session has it: its first task, whole, and a model once it is certain
  * @typedef {{ helpers: Helper[], asking: number, unseen: number | null }} AtWork `unseen`: how many more Atomic has that its panel doesn't show, null when it doesn't say how many
  */
 
@@ -180,6 +182,48 @@ export function subagentsAtWork(screen) {
   const unseen = listed ? Math.max(0, Number(listed[1]) - read.filter(Boolean).length) : cut ? null : 0;
   const asking = Math.max(helpers.filter((helper) => helper.state === "blocked").length, Number(NEEDS_INPUT.exec(footer)?.[1] ?? 0));
   return helpers.length || asking ? { helpers, asking, unseen } : null;
+}
+
+/** @param {string} shown */
+const uncut = (shown) => shown.replace(/(?:…|\.\.\.)$/, "");
+
+// Atomic cuts a row's name and task to fit ("…" or "..."), the task anew
+// whenever the row's time takes more room, or to its first sentence.
+/**
+ * @param {{ name: string }} row
+ * @param {{ name: string }} saved
+ */
+export const hasName = ({ name }, saved) => (uncut(name) === name ? saved.name === name : matchKey(saved.name).startsWith(matchKey(uncut(name))));
+
+// Whether a row can be this saved helper's. One started again can say
+// anything: resumed with a message, its row shows that and its record keeps
+// its first task.
+/**
+ * @param {Helper} row
+ * @param {SavedHelper} saved
+ */
+const mayBeRow = (row, saved) => hasName(row, saved) && (saved.relaunched || matchKey(saved.task ?? "").startsWith(matchKey(uncut(row.task ?? ""))));
+
+// A panel row's model: that of the saved helpers it can be, once those that
+// another row must be are left out; null unless they all have one. Null too
+// for a queued row, or with more rows of its name than saved helpers: the
+// record of one started again is written only as it starts.
+/**
+ * @param {Helper} row
+ * @param {Helper[]} rows all those listed without a model; Atomic can have more out of view
+ * @param {SavedHelper[]} saved every unfinished one with the name of a row
+ */
+export function savedModel(row, rows, saved) {
+  const named = rows.filter((other) => other.name === row.name);
+  if (row.state === "queued" || named.length > saved.filter((helper) => hasName(row, helper)).length) return null;
+  let canBe = named.map((other) => ({ other, helpers: saved.filter((helper) => mayBeRow(other, helper)) }));
+  for (const _ of named) {
+    const sure = canBe.filter(({ other, helpers }) => helpers.length === 1 && other.state !== "queued");
+    canBe = canBe.map((each) => ({ ...each, helpers: each.helpers.filter((helper) => !sure.some((one) => one.other !== each.other && one.helpers[0] === helper)) }));
+  }
+  const own = canBe.find(({ other }) => other.task === row.task && other.state === row.state)?.helpers ?? [];
+  const [model = null, ...others] = own.map((helper) => helper.model);
+  return others.every((other) => other?.id === model?.id && other?.level === model?.level) ? model : null;
 }
 
 // The subagent on the main screen, named by the prompt box's top rule

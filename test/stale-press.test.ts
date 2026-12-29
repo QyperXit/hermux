@@ -350,7 +350,7 @@ async function openPage() {
   const statuses: Record<string, string> = {};
   const intervals: (() => void)[] = [];
   const motion = { reduced: true };
-  const laptopModel: { now: { id: string; level: string } | null } = { now: { id: "claude-opus-5-6", level: "medium" } };
+  const laptopModel: { now: { id: string; level: string } | null; subagents: unknown[] } = { now: { id: "claude-opus-5-6", level: "medium" }, subagents: [] };
   const under: { element: FakeElement | null } = { element: null };
   const permission = { permission: "default", requestPermission: async () => (permission.permission = "denied") };
   const sources: FakeSource[] = [];
@@ -385,7 +385,7 @@ async function openPage() {
     if (path.startsWith("api/files/info")) return { name: "report.pdf", size: 1200, modified: 0, kind: "application/pdf" };
     if (path === "api/uploads") return { path: PICTURE, name: "chart.png", size: 1200 };
     if (path.includes("/history")) return { history: null, reason: "unavailable" };
-    if (path.endsWith("/model")) return { shown: null, session: "s", seq: 1, model: laptopModel.now, age: 0 };
+    if (path.endsWith("/model")) return { shown: null, session: "s", seq: 1, model: laptopModel.now, age: 0, subagents: laptopModel.subagents };
     return {};
   };
 
@@ -1367,6 +1367,23 @@ describe("the subagent line comes and goes", () => {
     expect([line().shown, list().shown]).toEqual([true, false]);
     await goesBack();
   });
+});
+
+test("on a narrow pane the open list gets its models as soon as the laptop answers, though the screen stays the same, and loses them while the phone is locked", async () => {
+  await page.reset(terminalHref(START));
+  page.laptopModel.subagents = [{ name: "scribe", task: "Write the notes", model: { id: "claude-haiku-4-5", level: "low" } }];
+  const listed = () => page.find(".subagent-list").querySelector(".model-words")?.textContent ?? null;
+  await page.refresh({ output: [START, `Ready.${FOOTER}\n\n  ● main\n  ◯ scribe  Write the notes      18s · ↓ 36.5k tokens`] });
+  page.tap(page.find(".subagent-line"));
+  await page.flush();
+  expect(listed()).toBe("Haiku 4.5 · low");
+  await page.becomes("hidden");
+  expect<(string | boolean | null)[]>([listed(), page.doc.root.querySelector(".subagent-list")!.shown]).toEqual([null, true]);
+  await page.becomes("visible");
+  await page.flush();
+  expect(listed()).toBe("Haiku 4.5 · low");
+  page.laptopModel.subagents = [];
+  await page.refresh({ output: [START, `Ready.${FOOTER}`] });
 });
 
 describe("the top bar", () => {

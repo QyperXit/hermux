@@ -4,6 +4,8 @@ import { Database } from "bun:sqlite";
 import { dirname, resolve } from "node:path";
 import { STORE_RETRY_MS, createHistory, openSessionStore, type AgentModel, type SessionStore } from "../server/history";
 import { historyHtml } from "../web/history.js";
+import { readScreen } from "../web/screen.js";
+import { savedModel, subagentsAtWork } from "../web/subagents.js";
 import type { FakeAgent } from "./fake-herdr";
 import { makeHarness } from "./support/http";
 import { CWD, addEntries, addSession, bumpLastSeq, makeStore, type Entry, type Session } from "./support/session-store";
@@ -830,6 +832,158 @@ describe.concurrent("the model of the agent on Atomic's screen", () => {
     expect(await forked([level("low"), assistant(text("In the fork the lamp on the pier was painted green."))])).toEqual(["parent", opus]);
     // A subagent of an older Atomic names main as its parent too.
     expect(await forked([level("low")], { linked: false, internal: 1 })).toEqual(["parent", opus]);
+  });
+
+  describe("the subagents main's panel lists without their models, as on a narrow pane", () => {
+    const TASK = "Check the export";
+    const HAIKU = { id: "claude-haiku-5-5", level: "low" };
+    const OPUS = { id: "claude-opus-5-6", level: "medium" };
+    const record = (childId: string, { owner = "main", ...over }: Entry = {}): Entry => ({
+      type: "custom",
+      customType: "subagent-child",
+      data: { childId, owner: { kind: "session", sessionId: owner }, agent: "reviewer", title: TASK, state: "running", taskId: "task-1", elapsedSpan: { dispatchedAt: 1 }, childSessionId: childId, launchModel: "anthropic/any", launchLeafId: "e1", ...over },
+    });
+    const child = (id: string, { id: modelId, level: thinking } = HAIKU): Session => ({ id, internal: 1, header: { internal: true }, entries: [model("anthropic", modelId), level(thinking)] });
+    // Atomic writes a subagent's first record before it has a session.
+    const parent = (...records: Entry[]): Session => {
+      const ids = records.map((each) => (each.data as Entry).childId);
+      const admitted = records.flatMap((each, i) => (ids.indexOf(ids[i]) === i ? [{ ...each, data: { ...(each.data as Entry), childSessionId: undefined, launchLeafId: undefined, elapsedSpan: null } }] : []));
+      return { ...main(), entries: [...main().entries, ...admitted, ...records] };
+    };
+    const listing = (...rows: string[]) => `${working(MAIN_WORDS)}\n\n  ● main\n${rows.join("\n")}`;
+    const row = (task = TASK, name = "reviewer") => `  ◯ ${name}  ${task}      18s · ↓ 36.5k tokens`;
+    // One started again: under a new task id, with its first title kept, whatever its row now says.
+    const resumed = (childId: string, over: Entry = {}) => [record(childId, { childSessionId: undefined }), record(childId, { state: "terminal", terminalStatus: "quit" }), record(childId, { taskId: "task-2", ...over })];
+    // The signs of a second run, each alone: once Atomic was closed and opened again, its task ids begin anew.
+    const REOPENED: [string, Entry[]][] = [
+      ["finished, then dispatched again", [record("a"), record("a", { state: "terminal", terminalStatus: "ok" }), record("a", { elapsedSpan: { dispatchedAt: 2 } })]],
+      ["cut off at work, then dispatched again", [record("a"), record("a", { elapsedSpan: { dispatchedAt: 2 } })]],
+      ["finished, nothing else changed", [record("a"), record("a", { state: "terminal", terminalStatus: "ok" }), record("a")]],
+      ["launched again", [record("a"), record("a", { launchLeafId: "e9" })]],
+      ["under another task id", [record("a"), record("a", { taskId: "task-2" })]],
+      ["its time gone", [record("a"), record("a", { elapsedSpan: null })]],
+      ["no time ever saved", [record("a", { elapsedSpan: undefined })]],
+    ];
+    // Each row's model as the page has it from the answer.
+    const models = async (sessions: Session[], screen = listing(row()), options: Parameters<typeof makeStore>[1] = {}) => {
+      const { subagents } = await answered({ store: makeStore(sessions, options), screens: { [PANE]: screen } });
+      const rows = subagentsAtWork(readScreen(screen))?.helpers ?? [];
+      return subagents && rows.map((each) => savedModel(each, rows, subagents));
+    };
+
+    test("each has its own session's latest, by its name and task, however Atomic shortens them", async () => {
+      const long = "Read the weekly export and compare every total with the chart, then write down what differs.";
+      const sessions = [parent(record("a"), record("b", { agent: "scribe" }), record("c", { title: long }), record("d", { agent: "changelog-writer-long" })), child("a"), child("b", OPUS), child("c", OPUS), child("d", OPUS)];
+      for (const [task, name] of [["Read the weekly export and compare every total with the…", "changelog-w..."], ["Read the weekly expo...", "changelog-wri…"]]) {
+        expect(await models(sessions, listing(row(), row(TASK, "scribe"), row(task), row(TASK, name)))).toEqual([HAIKU, OPUS, OPUS, OPUS]);
+      }
+      expect((await answered({ store: makeStore(sessions), screens: { [PANE]: listing(row()) } })).subagents).toEqual(expect.arrayContaining([{ name: "reviewer", task: TASK, relaunched: false, model: HAIKU }]));
+      const changed = { ...child("a"), entries: [...child("a").entries, model("anthropic", OPUS.id), level(OPUS.level)] };
+      expect(await models([parent(record("a")), changed])).toEqual([OPUS]);
+    });
+
+    test("a first sentence stands for its whole task, and a row with no room for its task for its name", async () => {
+      const sessions = [parent(record("a", { title: "Check the export. Then write it up." })), child("a")];
+      expect(await models(sessions, listing(row("Check the export.")))).toEqual([HAIKU]);
+      expect(await models(sessions, listing("  ◯ reviewer  18s"))).toEqual([HAIKU]);
+    });
+
+    test("two the screen can't tell apart: theirs if they have one model, else neither's", async () => {
+      const two = (second: typeof HAIKU) => [parent(record("a", { title: `${TASK} of May` }), record("b", { title: `${TASK} of June` })), child("a"), child("b", second)];
+      for (const rows of [[row(`${TASK} of…`), row(`${TASK} of…`)], ["  ◯ reviewer  18s", "  ◯ reviewer  9s"]]) {
+        expect(await models(two(HAIKU), listing(...rows))).toEqual([HAIKU, HAIKU]);
+        expect(await models(two(OPUS), listing(...rows))).toEqual([null, null]);
+      }
+      expect(await models(two(OPUS), listing(row(`${TASK} of May`), row(`${TASK} of June`)))).toEqual([HAIKU, OPUS]);
+    });
+
+    test("only what its latest record says is at work or waiting to wake counts, so an earlier one of its name doesn't", async () => {
+      const over = record("a", { state: "terminal", terminalStatus: "completed" });
+      expect(await models([parent(record("a"), over, record("b")), child("a", OPUS), child("b")])).toEqual([HAIKU]);
+      expect(await models([parent(record("a"), over), child("a")])).toEqual([null]);
+      expect(await models([parent(record("a", { state: "terminal", terminalStatus: "released" })), child("a")], listing(`  ◌ reviewer  ${TASK}  waiting on bash · 1m`))).toEqual([HAIKU]);
+    });
+
+    test("one resumed with a message, which its row then shows, has its own when no other can be meant", async () => {
+      const sessions = [parent(...resumed("a"), record("b", { title: "Read the chart" }), record("c", { agent: "scribe" })), child("a"), child("b", OPUS), child("c", OPUS)];
+      expect(await models([parent(...resumed("a")), child("a")], listing(row("Now check May too")))).toEqual([HAIKU]);
+      // Resumed without one, its row keeps its task.
+      expect(await models([parent(...resumed("a")), child("a")])).toEqual([HAIKU]);
+      expect(await models(sessions, listing(row("Now check May too"), row("Read the chart"), row(TASK, "scribe")))).toEqual([HAIKU, OPUS, OPUS]);
+      // Resumed before this session's records of it begin: the first of them has a session already.
+      expect(await models([{ ...main(), entries: [...main().entries, record("a")] }, child("a")], listing(row("Now check May too")))).toEqual([HAIKU]);
+    });
+
+    test("one resumed with the task of another of its name: neither's, unless they have one model, also with a row out of view", async () => {
+      for (const [second, model] of [[OPUS, null], [HAIKU, HAIKU]] as const) {
+        const sessions = [parent(...resumed("a"), record("b", { title: "Now check May too" })), child("a"), child("b", second)];
+        expect(await models(sessions, listing(row("Now check May too"), row("Now check May too")))).toEqual([model, model]);
+        expect(await models(sessions, listing(row("Now check May too"), "  +1 more"))).toEqual([model]);
+      }
+      const two = [parent(...resumed("a"), ...resumed("b", { title: "Read the chart" })), child("a"), child("b", OPUS)];
+      expect(await models(two, listing(row("Now check May too"), row("And June")))).toEqual([null, null]);
+    });
+
+    test("one resumed under its first task id again, after Atomic was reopened: its own alone, and never that of one out of view", async () => {
+      for (const [how, records] of REOPENED) {
+        expect([how, await models([parent(...records), child("a")], listing(row("Now check May too")))]).toEqual([how, [HAIKU]]);
+        const sessions = [parent(...records, record("b", { title: "Now check May too" })), child("a"), child("b", OPUS)];
+        expect([how, await models(sessions, listing(row("Now check May too"), "  +1 more"))]).toEqual([how, [null]]);
+      }
+    });
+
+    test("a first run stays one while it queues, starts, works and waits, so its row is no other's; one continued after a pause keeps its model beside it", async () => {
+      const span = { dispatchedAt: 1 };
+      const first = [record("a", { elapsedSpan: null, childSessionId: undefined, launchLeafId: undefined }), record("a", { launchLeafId: undefined }), record("a"), record("a", { pausedByUser: true, elapsedSpan: { ...span, endedAt: 5 } })];
+      const both = (...records: Entry[]) => [parent(...records, record("b", { title: "Read the chart" })), child("a"), child("b", OPUS)];
+      for (let written = 3; written <= first.length; written++) {
+        expect(await models(both(...first.slice(0, written)), listing(row("Read the chart"), "  +1 more"))).toEqual([OPUS]);
+      }
+      const continued = both(...first, record("a", { pausedByUser: false, elapsedSpan: { dispatchedAt: 6 } }));
+      expect(await models(continued, listing(row(), row("Read the chart")))).toEqual([HAIKU, OPUS]);
+    });
+
+    test("nothing for a name with more rows than records, nor for a queued one: its record may not be written yet", async () => {
+      expect(await models([parent(record("a")), child("a")], listing(row(), row()))).toEqual([null, null]);
+      expect(await models([parent(record("a")), child("a")], listing(`  ○ reviewer  ${TASK}  queued`))).toEqual([null]);
+      const alike = [parent(...resumed("a"), ...resumed("b")), child("a"), child("b")];
+      expect(await models(alike, listing(row("May"), row("June"), row("July")))).toEqual([null, null, null]);
+      // The queued one may be a third, its record not written yet, so the resumed one can still be the other.
+      const other = [parent(record("a"), ...resumed("b")), child("a"), child("b", OPUS)];
+      expect(await models(other, listing("  ○ reviewer  Now check May too  queued", row()))).toEqual([null, null]);
+    });
+
+    test("nothing for one no record names, one not started yet, or one with no session to read", async () => {
+      expect(await models([parent(record("a")), child("a")], listing(row("Something else"), row(TASK, "asker")))).toEqual([null, null]);
+      // Until it starts, its session still has the model of the one it was forked from.
+      expect(await models([parent(record("a", { launchModel: undefined })), child("a")])).toEqual([null]);
+      expect(await models([parent(record("a", { childSessionId: undefined }))])).toEqual([null]);
+      expect(await models([parent(record("a"))])).toEqual([null]);
+    });
+
+    test("nothing when main's session isn't certain, or the records are those of the session it was forked from", async () => {
+      const sessions = [parent(record("a")), child("a")];
+      expect(await models([...sessions, { ...main(), id: "twin" }])).toBeUndefined();
+      expect(await models([...sessions, { id: "fork", header: { parentSessionId: "main" }, entries: [level("low")] }])).toBeUndefined();
+      expect(await models(sessions, listing(row()).replace(MAIN_WORDS, "Something else entirely."))).toBeUndefined();
+      const words = "In the fork the lamp on the pier was painted green again.";
+      const fork: Session = { id: "fork", firstSeq: 7, entries: [assistant(text(words))] };
+      expect(await models([...sessions, fork], listing(row()).replace(MAIN_WORDS, words), { segments: [{ session: "fork", source: "main", from: 1, to: 6, base: 0 }] })).toEqual([null]);
+    });
+
+    test("a helper's own helper that repeats main's words doesn't hide whose list it is; another main session that has them does", async () => {
+      const echo: Session = { id: "echo", internal: 1, header: { parentSessionId: "a", internal: true }, entries: [model("anthropic", OPUS.id), assistant(text(MAIN_WORDS))] };
+      const sessions = [parent(record("a")), child("a"), echo];
+      expect(await models(sessions)).toEqual([HAIKU]);
+      expect(await models([...sessions, { ...main(), id: "twin" }])).toBeUndefined();
+      expect(await models([...sessions, { id: "fork", header: { parentSessionId: "main" }, entries: [level("low")] }])).toBeUndefined();
+    });
+
+    test("none is looked up that the screen shows, nor while a subagent is on it", async () => {
+      const sessions = [parent(record("a")), child("a")];
+      expect(await models(sessions, listing(`  ◯ reviewer  anthropic/claude-opus-5-6 high  ${TASK}  18s`))).toBeUndefined();
+      expect(await models(sessions, listing(row()).replace(RULE, HELPER_RULE))).toBeUndefined();
+    });
   });
 
   test.serial("a store that can't be read is nothing too, not an error", async () => {

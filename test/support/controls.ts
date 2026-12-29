@@ -30,7 +30,7 @@ export function controlsScreen({ terminal = atomic, openPaused = async () => {} 
   attachPausedCard(page, openPaused);
   const subagents = createSubagentList({ page: () => page });
   subagents.attach();
-  const draw = (status: string, screen: string, kind?: string) => drawTerminalControls(page, { terminal: terminal(status, kind), sending: false, screen: readScreen(screen), model: null }, { keyBar, attachment, subagents });
+  const draw = (status: string, screen: string, kind?: string) => drawTerminalControls(page, { terminal: terminal(status, kind), sending: false, screen: readScreen(screen), model: null, ofHelper: (helper) => helper.model }, { keyBar, attachment, subagents });
   const shown = (selector: string) => root.querySelector(selector)!.shown;
   const click = (selector: string) => root.querySelector(selector)!.dispatch("click", { detail: 1 });
   return { root, draw, shown, click };

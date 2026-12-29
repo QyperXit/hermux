@@ -6,7 +6,7 @@
 import { Database } from "bun:sqlite";
 import { MAX_ANCHOR_CHARS, MAX_ANCHORS, holdsAnchor, pipeTables, withoutLinkTargets, type PipeTable } from "../web/pipe-table.js";
 import { plainText, readScreen } from "../web/screen.js";
-import { agentOnScreen, promptState, shownAgent } from "../web/subagents.js";
+import { agentOnScreen, hasName, promptState, shownAgent, subagentsAtWork, type Helper, type SavedHelper } from "../web/subagents.js";
 import { CONTROL, matchKey } from "../web/wrap.js";
 import { HerdrError, errorMessage, isRecord, parseJson, type Agent, type Herdr } from "./herdr";
 
@@ -47,7 +47,8 @@ export type SavedTables = { tables: PipeTable[] };
 // what the page may ask with again in this turn (see ModelQuery), `seq` herdr's
 // count then, and `age` how long ago, in ms, the model or level last changed.
 type LatestModel = { model: { id: string; level: string | null } | null; age: number | null };
-export type AgentModel = LatestModel & { shown: string | null; session: string | null; seq: number | null };
+// `subagents`: those that a row main's screen lists without a model can be; none when main's session isn't certain.
+export type AgentModel = LatestModel & { shown: string | null; session: string | null; seq: number | null; subagents?: SavedHelper[] };
 
 // `kept`: the session this turn's screen matched before, for when its words
 // have scrolled off. The page vouches it is the same turn; when it wasn't
@@ -197,6 +198,27 @@ function latestRecords(records: Record<string, unknown>[]): Record<string, unkno
 // or stopped (state "terminal").
 const pausedHelperRecords = (records: Record<string, unknown>[]) =>
   latestRecords(records).filter((record) => record.state === "running" && record.pausedByUser === true && typeof record.agent === "string");
+
+// The helpers Atomic's panel lists as not finished: at work, or released to wait for a call.
+const listedRecords = (records: Record<string, unknown>[]) =>
+  latestRecords(records).filter((record) => record.state === "running" || record.terminalStatus === "released");
+
+const dispatchedAt = (record: Record<string, unknown>) => (isRecord(record.elapsedSpan) ? (record.elapsedSpan.dispatchedAt ?? null) : null);
+
+// Whether a helper's records, newest first, show only its first run: none
+// ended before the latest, and all have its task id, dispatch and launch, from
+// a first one with no session yet. A task id alone proves nothing, as Atomic
+// counts them anew each time it opens. One continued after a pause is
+// dispatched again, and isn't told from one started again.
+function isFirstRun(records: Record<string, unknown>[]): boolean {
+  const [latest] = records;
+  const same = (value: unknown, now: unknown) => (value ?? now) === now;
+  return (
+    records.at(-1)?.childSessionId === undefined &&
+    (dispatchedAt(latest) !== null || latest.childSessionId === undefined) &&
+    records.every((each) => (each === latest || each.state === "running") && each.taskId === latest.taskId && same(dispatchedAt(each), dispatchedAt(latest)) && same(each.launchLeafId, latest.launchLeafId))
+  );
+}
 
 function showsMain(text: string): boolean {
   const screen = readScreen(text);
@@ -442,6 +464,20 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
     };
   }
 
+  // The unfinished helpers of `session` with the name of a row listed on main's
+  // screen, each with its own session's model; null until it has started, as
+  // that session can still show its parent's.
+  function savedHelpers(s: SessionStore, session: string, rows: Helper[]): SavedHelper[] {
+    const own = ownOf(s, session);
+    return listedRecords(own).flatMap((record) => {
+      const task = record.title ?? record.task;
+      const helper = { name: String(record.agent), task: typeof task === "string" ? task : null };
+      if (!rows.some((row) => hasName(row, helper))) return [];
+      const relaunched = !isFirstRun(own.filter((each) => each.childId === record.childId));
+      return [{ ...helper, relaunched, model: record.launchModel && typeof record.childSessionId === "string" ? latestModel(s, record.childSessionId).model : null }];
+    });
+  }
+
   // Sessions forked or cloned from this one with no words of their own to be
   // matched by yet: a pane in one shows this one's words.
   const silentForks = (s: SessionStore, cwd: string, session: string) =>
@@ -542,7 +578,9 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
       const nothing = { shown: null, session: null, seq, model: null, age: null };
       if (agent.agent !== "atomic") return nothing;
       const text = await herdr.read(paneId);
-      const shown = agentOnScreen(readScreen(text));
+      const screen = readScreen(text);
+      const shown = agentOnScreen(screen);
+      const rows = subagentsAtWork(screen)?.helpers.filter((helper) => !helper.model) ?? [];
       const unsure = { ...nothing, shown };
       const s = getStore();
       const cwd = folderOf(agent);
@@ -552,15 +590,19 @@ export function createHistory({ herdr, openStore, now = Date.now }: { herdr: Her
         // Main's words on a subagent's screen, or a subagent's on main's, are quoted there.
         const isIts = (session: string) => s.isInternal(session) === (shown !== null);
         const session = found !== "no_match" && found !== "ambiguous" && isIts(found) ? found : null;
+        const listed = (certain: string) => (rows.length ? { subagents: savedHelpers(s, certain, rows) } : {});
         const stillKept = kept !== undefined && found !== "ambiguous" && (keptAt === undefined || keptAt === seq) && s.candidates(cwd).includes(kept) && isIts(kept);
         if (session !== null && !(stillKept && session === kept)) {
           const latest = latestModel(s, session);
           const forks = silentForks(s, cwd, session);
-          if (!forks.length) return { shown, session, seq, ...latest };
+          if (!forks.length) return { shown, session, seq, ...latest, ...listed(session) };
           // Whichever of them it is, if they all have one model.
           return forks.every((fork) => JSON.stringify(latestModel(s, fork).model) === JSON.stringify(latest.model)) ? { ...unsure, ...latest } : unsure;
         }
-        return stillKept ? { shown, session: kept, seq, ...latestModel(s, kept) } : unsure;
+        if (stillKept) return { shown, session: kept, seq, ...latestModel(s, kept), ...listed(kept) };
+        // A helper, or a helper's own, can repeat main's words, but a list of helpers is main's.
+        const mains = rows.length && found === "ambiguous" ? sessionsShown(s, cwd, matchKey(text)).filter((each) => !s.isInternal(each)) : [];
+        return mains.length === 1 && !silentForks(s, cwd, mains[0]).length ? { ...unsure, ...listed(mains[0]) } : unsure;
       } catch (error) {
         console.error(error);
         return unsure;

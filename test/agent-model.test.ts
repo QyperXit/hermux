@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { createAgentModel, drawAgentModel, modelHtml } from "../web/agent-model.js";
 import { readScreen } from "../web/screen.js";
-import { atRest, footerModel, panelModel, turnClock } from "../web/subagents.js";
+import { atRest, footerModel, panelModel, subagentsAtWork, turnClock } from "../web/subagents.js";
 import { createHistory, openSessionStore, type AgentModel } from "../server/history";
 import type { Herdr } from "../server/herdr";
 import { asPageElement, fakePage, settle as flush } from "./support/fake-dom";
@@ -125,7 +125,7 @@ describe("the open agent's model", () => {
       asked[asked.length - 1].answer({ shown: null, session: null, seq: null, model: null, age: null, ...over });
       await flush();
     };
-    return { agentModel, clock, asked, live, again: (watching = true) => agentModel.live(screen, watching), answer, draws: () => draws, now: () => agentModel.current() };
+    return { agentModel, clock, asked, live, again: (watching = true) => agentModel.live(screen, watching), answer, draws: () => draws, screen: () => screen!, now: () => agentModel.current() };
   }
   const HIGH = { id: "claude-opus-5-6", level: "high" };
   const SAVED = { session: "s1", seq: 7, model: HIGH };
@@ -394,6 +394,133 @@ describe("the open agent's model", () => {
     });
   });
 
+  describe("the subagents main's screen lists without their models", () => {
+    const row = (time: string, task = "Write the notes", state = "") => `  ◯ scribe  ${task}  ${state}${time} · ↓ 9.1k tokens`;
+    const list = (footer: string, ...rows: string[]) => screenWith(footer, { below: ["", "  ● main", ...rows] });
+    const HAIKU = { id: "claude-haiku-5-5", level: "low" };
+    const saying = (model: typeof HAIKU | null, task = "Write the notes") => ({ subagents: [{ name: "scribe", task, model }] });
+    function listing() {
+      const page = opened();
+      const shows = () => subagentsAtWork(page.screen())!.helpers.map(page.agentModel.ofHelper);
+      return { ...page, shows };
+    }
+
+    test("the laptop is asked though main's own is on screen, at once, then every 10 s while the screen changes, and not once none is listed", async () => {
+      const { live, asked, clock, answer, shows, now, draws } = listing();
+      live(list(REST, row("4s")));
+      expect([asked.length, shows()]).toEqual([1, [null]]);
+      await answer({ ...SAVED, ...saying(HAIKU) });
+      expect([shows(), now(), draws()]).toEqual([[HAIKU], OPUS, 1]);
+      for (let second = 5; second < 14; second++) {
+        live(list(REST, row(`${second}s`)));
+        clock.advance(1000);
+      }
+      expect([asked.length, shows()]).toEqual([1, [HAIKU]]);
+      clock.advance(1000);
+      expect(asked).toHaveLength(2);
+      await answer(saying(OPUS));
+      expect(shows()).toEqual([OPUS]);
+      live(list(REST, row("1m 3s")));
+      live(screenWith(REST));
+      clock.advance(60_000);
+      expect(asked).toHaveLength(2);
+    });
+
+    test("one the screen shows is the screen's, and is not asked about", () => {
+      const { live, asked, shows } = listing();
+      live(list(REST, "  ◯ scribe  anthropic/claude-opus-5-6 medium  Write the notes  4s"));
+      expect([asked.length, shows()]).toEqual([0, [OPUS]]);
+    });
+
+    test("it goes when the laptop is no longer sure, or was asked before the server was restarted", async () => {
+      for (const later of [saying(null), { subagents: [] }, {}]) {
+        const { live, clock, answer, shows } = listing();
+        live(list(REST, row("4s")));
+        await answer(saying(HAIKU));
+        clock.advance(10_000);
+        live(list(REST, row("14s")));
+        await answer(later);
+        expect(shows()).toEqual([null]);
+      }
+    });
+
+    test("another of the same name and task never gets the earlier one's, known or still on its way", async () => {
+      for (const [how, after] of [
+        ["took its place", [row("2s")]],
+        ["finished", ["  ● scribe  Write the notes  done · 1m", row("0s")]],
+        ["at work beside it", [row("1m 5s"), row("1m 5s")]],
+        ["queued beside it", [row("1m 5s"), "  ○ scribe  Write the notes  queued"]],
+        ["after a look at main alone", null],
+      ] as const) {
+        for (const late of [false, true]) {
+          const { live, answer, shows } = listing();
+          live(list(REST, row("1m 4s")));
+          if (!late) await answer(saying(HAIKU));
+          if (!after) live(screenWith(REST));
+          live(list(REST, ...(after ?? [row("1m 9s")])));
+          if (late) await answer(saying(HAIKU));
+          expect([how, late, shows().filter(Boolean)]).toEqual([how, late, []]);
+        }
+      }
+    });
+
+    test("one that goes, or comes under another name, leaves the others' as they are; one that comes under theirs may be any of them until the laptop says", async () => {
+      const { live, answer, shows } = listing();
+      live(list(REST, row("1m 4s"), row("9s", "Check the notes")));
+      await answer(saying(HAIKU));
+      live(list(REST, "  ◯ tester  Read the notes  0s", row("1m 5s"), "  ● scribe  Check the notes  done · 10s"));
+      expect(shows()).toEqual([null, HAIKU]);
+      live(list(REST, "  ◯ tester  Read the notes  1s", row("0s", "Read the notes"), row("1m 6s")));
+      expect(shows()).toEqual([null, null, null]);
+    });
+
+    test("one more of a name coming into view leaves that name without models until the laptop says: it can be one started since", async () => {
+      const { live, answer, shows, clock } = listing();
+      const both = { subagents: [{ name: "scribe", task: "Write the notes", model: HAIKU }, { name: "scribe", task: "Check the notes", model: OPUS }] };
+      live(list(REST, row("1m 4s"), "  +1 more"));
+      await answer(both);
+      expect(shows()).toEqual([HAIKU]);
+      live(list(REST, row("1m 5s"), row("1m 9s", "Check the notes")));
+      expect(shows()).toEqual([null, null]);
+      clock.advance(10_000);
+      await answer(both);
+      expect(shows()).toEqual([HAIKU, OPUS]);
+    });
+
+    test("a long task cut anew as its time takes more room, or not at all, keeps its model; two that then look alike have none", async () => {
+      const { live, answer, shows } = listing();
+      const [chart, export_] = ["Check the weekly chart against the export", "Check the weekly export against the chart"];
+      live(list(REST, row("9s", "Check the weekly chart ag…"), row("9s", "Check the weekly export a…")));
+      await answer({ subagents: [{ name: "scribe", task: chart, model: HAIKU }, { name: "scribe", task: export_, model: OPUS }] });
+      for (const [one, other] of [["Check the weekly chart...", "Check the weekly export..."], [chart, export_]]) {
+        live(list(REST, row("10s", one), row("10s", other)));
+        expect(shows()).toEqual([HAIKU, OPUS]);
+      }
+      live(list(REST, row("1m", "Check the wee..."), row("1m", "Check the wee...")));
+      expect(shows()).toEqual([null, null]);
+    });
+
+    test("a look at a subagent, another agent, or a break in the watching drops them, and a late answer about them", async () => {
+      for (const how of ["a subagent", "another agent", "a break"]) {
+        for (const late of [false, true]) {
+          const { agentModel, live, again, answer, shows, asked } = listing();
+          live(list(REST, row("4s")));
+          const [first] = asked;
+          if (!late) await answer(saying(HAIKU));
+          if (how === "a subagent") live(screenWith("esc to pause · ? keys", HELPER));
+          else if (how === "a break") agentModel.lost();
+          else agentModel.leave();
+          if (how === "another agent") agentModel.open("w1:p2", "atomic");
+          if (how === "a break") again();
+          else live(list(REST, row("9s")));
+          if (late) first.answer({ shown: null, session: null, seq: null, model: null, age: null, ...saying(HAIKU) });
+          await flush();
+          expect([how, late, shows()]).toEqual([how, late, [null]]);
+        }
+      }
+    });
+  });
+
   test("a later subagent with the same name and task never gets the earlier one's model", async () => {
     const shown = "scribe · Write the notes";
     const own = { shown, session: "h1", seq: 7, model: { id: "claude-haiku-5-5", level: "low" } };
@@ -526,6 +653,22 @@ describe("the model shown is right for this turn, or not shown", () => {
     const { shows } = forked();
     await shows(screenWith("anthropic/claude-sonnet-5-6  low • ~/x · ? keys", { words: WORDS }));
     expect(await shows(working(WORDS))).toEqual(SONNET);
+  });
+
+  test("a subagent listed on a narrow pane has its own, and one started later in its place under its name never has the old one", async () => {
+    const helper = (childId: string, state = "running"): Entry => ({ type: "custom", customType: "subagent-child", data: { childId, owner: { sessionId: "first" }, agent: "scribe", title: "Write the notes", state, childSessionId: childId, launchModel: "anthropic/any" } });
+    const { store, pane, page, shows } = laptop([{ ...FIRST, entries: [...FIRST.entries, helper("h1")] }, { id: "h1", internal: 1, entries: [model("claude-haiku-5-5"), level("low")] }]);
+    const listed = async (time: string) => {
+      const text = screenWith(REST, { words: WORDS, below: ["", "  ● main", `  ◯ scribe  Write the notes  ${time} · ↓ 9.1k tokens`] });
+      await shows(text);
+      return subagentsAtWork(readScreen(pane.text))!.helpers.map(page.ofHelper);
+    };
+    expect(await listed("4s")).toEqual([{ id: "claude-haiku-5-5", level: "low" }]);
+    addEntries(store, "first", 5, [helper("h1", "terminal"), helper("h2")]);
+    bumpLastSeq(store, "first", 6);
+    expect(await listed("1s")).toEqual([null]);
+    addSession(store, { id: "h2", internal: 1, entries: SECOND });
+    expect(await listed("11s")).toEqual([{ id: "claude-sonnet-5-6", level: "low" }]);
   });
 
   test("a level changed in the middle of a long silent turn shows", async () => {

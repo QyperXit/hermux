@@ -2,6 +2,14 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.3.2] - 2026-12-29
+
+After updating, restart the server, so it can read each subagent's model.
+
+### Fixed
+
+- The list of an agent's subagents now shows each one's model and thinking level when the agent's terminal is less than 100 columns wide. Atomic leaves them out there, so the list had none. hermux now reads them from Atomic's saved session, without changing it. A model can take up to about 10 seconds to appear, and when hermux can't be sure which model is a subagent's, such as with two of the same name, it shows nothing.
+
 ## [1.3.1] - 2026-12-24
 
 After updating, restart the server, so the page can tell when its live updates have stopped.

@@ -1,14 +1,18 @@
 import { need } from "./dom.js";
 import { escapeHtml } from "./html.js";
-import { agentOnScreen, atRest, footerModel, hidesWho, panelModel, shownRows, turnClock } from "./subagents.js";
+import { agentOnScreen, atRest, footerModel, hasName, hidesWho, panelModel, savedModel, shownRows, subagentsAtWork, turnClock } from "./subagents.js";
 
 /**
  * @typedef {import("./types.js").AgentModel} AgentModel
  * @typedef {import("./types.js").Client} Client
  * @typedef {import("./screen.js").Screen} Screen
  * @typedef {import("./subagents.js").Model} Model
+ * @typedef {import("./subagents.js").Helper} Helper
  * @typedef {{ model: Model, at: number }} FooterReading
  * @typedef {{ id: string, seq: number | null, sameTurn: boolean }} MatchedSession
+ * @typedef {import("./subagents.js").SavedHelper} SavedHelper
+ * @typedef {{ count: number, ran: number }} Rows how many rows have a subagent's name, and the seconds the newest has run
+ * @typedef {{ rows: Helper[], saved: (SavedHelper & Rows)[] }} Listing
  * @typedef {{ model: Model | null, footer: FooterReading | null, session: MatchedSession | null, at: number }} LeftMain
  */
 
@@ -29,6 +33,28 @@ function modelName(id) {
   const [, family, major, minor] = claude;
   return `${family[0].toUpperCase()}${family.slice(1)} ${major}${minor ? `.${minor}` : ""}`;
 }
+
+const UNIT_SECONDS = { s: 1, m: 60, h: 3600 };
+/** @param {string | null} time as Atomic has it: "14s", "2h 5m" */
+const secondsOf = (time) => [...(time ?? "").matchAll(/(\d+)([smh])/g)].reduce((sum, [, count, unit]) => sum + Number(count) * UNIT_SECONDS[/** @type {"s" | "m" | "h"} */ (unit)], 0);
+
+/**
+ * @param {SavedHelper} helper
+ * @param {Helper[]} rows
+ * @returns {Rows}
+ */
+function rowsOf(helper, rows) {
+  const its = rows.filter((row) => hasName(row, helper));
+  return { count: its.length, ran: Math.min(...its.map((row) => secondsOf(row.time))) };
+}
+
+/**
+ * More rows, or one that has run for less time than before: one of them may
+ * be a later subagent's, which never gets the model of an earlier one of its name.
+ * @param {Rows} now
+ * @param {Rows} before
+ */
+const mayBeAnother = (now, before) => now.count > before.count || now.ran < before.ran;
 
 /** @param {Model} model */
 export function modelHtml({ id, level }) {
@@ -56,7 +82,8 @@ export function drawAgentModel(screen, model) {
  * first, it is what the screen shows; what the footer showed just before this
  * turn, unless the session changed it since; what the laptop reads from the
  * session the screen matches, or matched earlier in this turn. What is known
- * of main waits while a subagent is shown.
+ * of main waits while a subagent is shown. It also holds the models of the
+ * subagents main's screen lists without one, which the laptop reads too.
  * @param {{
  *   client: Pick<Client, "readModel">,
  *   timers: { setTimeout: (run: () => void, ms: number) => number, clearTimeout: (id: number) => void, now: () => number },
@@ -80,6 +107,8 @@ export function createAgentModel({ client, timers, onChange }) {
   let session = null;
   /** @type {LeftMain | null} main's, while a subagent is shown, and when main was last seen at work */
   let main = null;
+  /** @type {Listing | null} the subagents main's screen lists without their model, since they were last out of sight, and what the laptop said of them */
+  let listing = null;
   let lookedAt = 0;
   /** Every change from the screen last read on will be seen. */
   let watching = false;
@@ -106,7 +135,7 @@ export function createAgentModel({ client, timers, onChange }) {
   async function ask() {
     timer = null;
     if (!paneId) return;
-    const asked = { opening, shown, resting };
+    const asked = { opening, shown, resting, listing, rows: listing?.rows ?? [] };
     askedAt = timers.now();
     asking = true;
     unasked = false;
@@ -115,6 +144,7 @@ export function createAgentModel({ client, timers, onChange }) {
     if (asked.opening !== opening) return;
     asking = false;
     if (answer && !onScreen && answer.shown === shown && asked.shown === shown && asked.resting === resting) take(answer);
+    if (answer && listing && asked.listing === listing) takeListed(answer, listing, asked.rows);
     askWhenDue();
   }
 
@@ -127,6 +157,37 @@ export function createAgentModel({ client, timers, onChange }) {
     const before = model;
     model = found;
     if (before?.id !== model?.id || before?.level !== model?.level) onChange();
+  }
+
+  /**
+   * @param {AgentModel} answer
+   * @param {Listing} to
+   * @param {Helper[]} asked the rows when it was asked for
+   */
+  function takeListed({ subagents = [] }, to, asked) {
+    const drawn = () => JSON.stringify(to.rows.map((row) => savedModel(row, to.rows, to.saved)));
+    const before = drawn();
+    to.saved = subagents.map((helper) => {
+      const now = rowsOf(helper, to.rows);
+      return { ...helper, ...now, model: mayBeAnother(now, rowsOf(helper, asked)) ? null : helper.model };
+    });
+    if (drawn() !== before) onChange();
+  }
+
+  /** @param {Screen} screen */
+  function lookAtList(screen) {
+    const rows = (subagentsAtWork(screen)?.helpers ?? []).filter((helper) => !helper.model);
+    if (!rows.length) {
+      listing = null;
+      return;
+    }
+    listing ??= { rows, saved: [] };
+    listing.rows = rows;
+    for (const helper of listing.saved) {
+      const now = rowsOf(helper, rows);
+      if (mayBeAnother(now, helper)) helper.model = null;
+      Object.assign(helper, now);
+    }
   }
 
   /** A turn may have ended unseen: what the footer showed is no proof of the next one, the session only while herdr's count is the same. */
@@ -160,7 +221,9 @@ export function createAgentModel({ client, timers, onChange }) {
 
   /** @param {boolean} changed */
   function look(changed) {
-    if (!paneId || !screen || hidesWho(screen)) return;
+    if (!paneId || !screen) return;
+    lookAtList(screen);
+    if (hidesWho(screen)) return;
     const now = agentOnScreen(screen);
     if (now !== shown) {
       if (shown === null && !resting && watching) main ??= { model, footer, session, at: lookedAt };
@@ -181,11 +244,10 @@ export function createAgentModel({ client, timers, onChange }) {
     if (rests) footer = read && watching ? { model: read, at: timers.now() } : null;
     const drawn = read ?? panelModel(screen);
     onScreen = drawn !== null;
-    unasked = !onScreen && (unasked || changed);
-    if (drawn) {
-      model = drawn;
-      cancelTimer();
-    } else askWhenDue();
+    if (drawn) model = drawn;
+    unasked = (!onScreen || listing !== null) && (unasked || changed);
+    if (unasked) askWhenDue();
+    else if (onScreen) cancelTimer();
   }
 
   function leave() {
@@ -195,6 +257,7 @@ export function createAgentModel({ client, timers, onChange }) {
     screen = null;
     shown = null;
     main = null;
+    listing = null;
     resting = true;
     onScreen = false;
     watching = false;
@@ -237,12 +300,16 @@ export function createAgentModel({ client, timers, onChange }) {
       askedAt = -Infinity;
       cancelTimer();
       unasked = true;
-      if (!model) return;
+      const known = model !== null || listing?.saved.some((helper) => helper.model);
+      listing = null;
+      if (!known) return;
       model = null;
       onChange();
     },
 
     current: () => (screen && hidesWho(screen) ? null : model),
+    /** @param {Helper} helper as main's screen lists it */
+    ofHelper: (helper) => helper.model ?? (listing && savedModel(helper, listing.rows, listing.saved)),
     leave,
   };
 }
