@@ -1,4 +1,5 @@
 import { extname, resolve, sep } from "node:path";
+import { constants, createGzip } from "node:zlib";
 import { HerdrError, checkTarget, isRecord, type Herdr } from "./herdr";
 import type { LiveEvent, LiveEvents } from "./events";
 import { parseHistoryQuery, parseModelQuery, parseTableAnchors, type AgentModel, type createHistory } from "./history";
@@ -52,6 +53,9 @@ const STATUS: Record<string, number> = {
 const json = (body: unknown, status = 200) =>
   Response.json(body, { status, headers: { "cache-control": "no-store" } });
 
+const isUnchanged = (request: Request, etag: string) =>
+  (request.headers.get("if-none-match") ?? "").split(",").some((known) => known.trim().replace(/^W\//, "") === etag);
+
 const privateBytes = (bytes: Uint8Array<ArrayBuffer>, type: string, extra: Record<string, string> = {}) =>
   new Response(bytes, {
     headers: { "content-type": type, "content-length": String(bytes.length), ...extra, "x-content-type-options": "nosniff", "cache-control": "private, no-store" },
@@ -72,28 +76,68 @@ type StreamEvent = LiveEvent | WatchEvent | { type: "stream"; id: string } | { t
 
 const sseFrame = ({ type, ...data }: StreamEvent) => `event: ${type}\ndata: ${JSON.stringify(data)}\n\n`;
 
+const acceptsGzip = (request: Request) =>
+  (request.headers.get("accept-encoding") ?? "").split(",").some((coding) => {
+    const [name, quality = ""] = coding.toLowerCase().split(";").map((part) => part.trim());
+    return name === "gzip" && !/^q=0(\.0*)?$/.test(quality);
+  });
+
 type EventFeed = Pick<LiveEvents, "subscribe">;
 
 function eventStream(request: Request, events: EventFeed, attach: (send: (event: StreamEvent) => void) => () => void): Response {
   const encoder = new TextEncoder();
+  const gzip = acceptsGzip(request) ? createGzip() : null;
   let cleanup = () => {};
+  let sendHeld = () => {};
   const body = new ReadableStream<Uint8Array>({
     start(controller) {
       let open = true;
-      const send = (text: string) => {
+      let compressing = 0;
+      let held: StreamEvent | null = null;
+      const enqueue = (bytes: Uint8Array) => {
         if (!open) return;
         try {
-          controller.enqueue(encoder.encode(text));
+          controller.enqueue(bytes);
         } catch {
           cleanup();
         }
       };
-      send(`retry: ${RETRY_MS}\n\n`);
-      const detach = attach((event) => send(sseFrame(event)));
-      const signal = () => send(sseFrame({ type: "heartbeat" }));
+      gzip?.on("data", enqueue);
+      gzip?.on("error", (error) => {
+        cleanup();
+        controller.error(error);
+      });
+      const write = (text: string) => {
+        if (!open) return;
+        if (!gzip) return enqueue(encoder.encode(text));
+        compressing++;
+        gzip.write(text);
+        gzip.flush(constants.Z_SYNC_FLUSH, () => {
+          compressing--;
+          sendHeld();
+        });
+      };
+      const behind = () => compressing > 0 || (controller.desiredSize ?? 0) <= 0;
+      // Only a screen can wait, and only the newest does: a page that is behind has no use for the older ones.
+      const send = (event: StreamEvent) => {
+        const isScreen = event.type === "output" && "text" in event;
+        // After a `watch` the page reads the screen itself or is sent it again, so one still waiting is old.
+        if (isScreen || event.type === "watch") held = null;
+        if (isScreen && behind()) held = event;
+        else write(sseFrame(event));
+      };
+      sendHeld = () => {
+        if (!open || !held || behind()) return;
+        const event = held;
+        held = null;
+        write(sseFrame(event));
+      };
+      write(`retry: ${RETRY_MS}\n\n`);
+      const detach = attach(send);
+      const signal = () => send({ type: "heartbeat" });
       // Before `live`: a stream the page takes for healthy has signalled, so its silence is noticed.
       signal();
-      const unsubscribe = events.subscribe((event) => send(sseFrame(event)));
+      const unsubscribe = events.subscribe(send);
       const heartbeat = setInterval(signal, HEARTBEAT_MS);
       cleanup = () => {
         if (!open) return;
@@ -101,6 +145,7 @@ function eventStream(request: Request, events: EventFeed, attach: (send: (event:
         detach();
         unsubscribe();
         clearInterval(heartbeat);
+        gzip?.destroy();
       };
       request.signal.addEventListener("abort", () => {
         cleanup();
@@ -109,11 +154,16 @@ function eventStream(request: Request, events: EventFeed, attach: (send: (event:
         } catch {}
       });
     },
+    pull() {
+      sendHeld();
+    },
     cancel() {
       cleanup();
     },
   });
-  return new Response(body, { headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store" } });
+  return new Response(body, {
+    headers: { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", vary: "accept-encoding", ...(gzip && { "content-encoding": "gzip" }) },
+  });
 }
 
 // Only this page's own fetch() sends application/json. A form or a text/plain
@@ -246,10 +296,11 @@ export function createApp({
     if (!path.startsWith(root + sep) || !type || !(await file.exists())) {
       return new Response("Not found\n", { status: 404 });
     }
-    if (path === resolve(root, "sw.js")) {
-      return new Response(await stampedWorker(root, await file.text()), { headers: { "content-type": type, "cache-control": "no-cache" } });
-    }
-    return new Response(file, { headers: { "content-type": type, "cache-control": "no-cache" } });
+    const body = path === resolve(root, "sw.js") ? await stampedWorker(root, await file.text()) : await file.bytes();
+    const etag = `"${Bun.SHA256.hash(body, "hex")}"`;
+    const headers = { "cache-control": "no-cache", etag };
+    if (isUnchanged(request, etag)) return new Response(null, { status: 304, headers });
+    return new Response(body, { headers: { ...headers, "content-type": type } });
   }
 
   const PANE_ITSELF = "";

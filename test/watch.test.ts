@@ -78,12 +78,13 @@ test("screenText on the tall canvas keeps a styled blank row far below the text,
   term.dispose();
 });
 
-function setup({ graceMs = 60, debounceMs = 10, retryMs = { first: 20, max: 80 }, minRows = undefined as number | undefined } = {}) {
+function setup({ graceMs = 60, retryMs = { first: 20, max: 80 }, minRows = undefined as number | undefined } = {}) {
   const observations: { paneId: string; size: { cols: number; rows: number }; handlers: ObserveHandlers; stopped: boolean; at: number }[] = [];
   const reads: string[] = [];
   const texts = new Map<string, string>();
   let readFailure: HerdrError | null = null;
   let paneFailure: HerdrError | null = null;
+  let readGate = Promise.resolve();
   const clock = fakeClock();
   const herdr: Pick<Herdr, "pane" | "observe" | "readStyled"> = {
     pane: async (paneId) => {
@@ -97,11 +98,12 @@ function setup({ graceMs = 60, debounceMs = 10, retryMs = { first: 20, max: 80 }
     },
     readStyled: async (paneId) => {
       reads.push(paneId);
+      await readGate;
       if (readFailure) throw readFailure;
       return texts.get(paneId) ?? `text of ${paneId}`;
     },
   };
-  const watcher = createWatcher({ herdr, cols: 30, minRows, graceMs, debounceMs, retryMs, timers: clock.timers });
+  const watcher = createWatcher({ herdr, cols: 30, minRows, graceMs, retryMs, timers: clock.timers });
   watchers.push(watcher);
   const viewer = () => {
     const heard: WatchEvent[] = [];
@@ -116,6 +118,12 @@ function setup({ graceMs = 60, debounceMs = 10, retryMs = { first: 20, max: 80 }
     texts,
     viewer,
     current,
+    // Reads wait, and then give the text there is when they are let go.
+    holdReads() {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      readGate = promise;
+      return resolve;
+    },
     failReads: (error: HerdrError | null) => (readFailure = error),
     failPane: (error: HerdrError | null) => (paneFailure = error),
     frame(paneId: string, frame: ReturnType<typeof fullFrame>) {
@@ -123,10 +131,10 @@ function setup({ graceMs = 60, debounceMs = 10, retryMs = { first: 20, max: 80 }
       if (!observation) throw new Error(`No open stream of ${paneId}`);
       observation.handlers.frame(decoded(frame));
     },
-    // Lets the emulator take the frames, then passes the debounce and the read it may start.
+    // Lets the emulator take the frames, then passes the pace and the read it may start.
     async settle() {
       await flush();
-      clock.advance(debounceMs);
+      clock.advance(100);
       await flush();
     },
   };
@@ -217,7 +225,7 @@ describe("the watcher", () => {
     expect(tall).toBe(short);
   });
 
-  test("a change gives one read and one push; frames that change nothing read nothing; a burst reads once; the same text pushes nothing", async () => {
+  test("a change gives one read and one push; frames that change nothing read nothing; a burst reads at its start and its end; the same text pushes nothing", async () => {
     const world = setup();
     const viewer = world.viewer();
     world.watcher.watch(viewer, "w1:p1");
@@ -242,7 +250,7 @@ describe("the watcher", () => {
     world.texts.set("w1:p1", "text three");
     for (const [index, word] of ["a", "ab", "abc", "abcd"].entries()) world.frame("w1:p1", partialFrame([[4, 1, word]], { seq: 3 + index }));
     await world.settle();
-    expect(world.reads).toEqual(["w1:p1", "w1:p1"]);
+    expect(world.reads).toHaveLength(3);
     expect(viewer.heard).toEqual([
       { type: "output", pane_id: "w1:p1", text: "text two" },
       { type: "output", pane_id: "w1:p1", text: "text three" },
@@ -250,8 +258,63 @@ describe("the watcher", () => {
 
     world.frame("w1:p1", partialFrame([[4, 1, "abcde"]]));
     await world.settle();
-    expect(world.reads).toHaveLength(3);
+    expect(world.reads).toHaveLength(4);
     expect(viewer.heard).toHaveLength(2);
+  });
+
+  test("the first change after a quiet spell is read at once, later ones every 100 ms, and the last of a burst is always shown", async () => {
+    const world = setup();
+    const viewer = world.viewer();
+    world.watcher.watch(viewer, "w1:p1");
+    await until(() => world.observations.length === 1);
+    world.frame("w1:p1", fullFrame(SCREEN));
+    await flush();
+    const pushes: [ms: number, text: string][] = [];
+    for (const quietMs of [100, 5_000]) {
+      world.clock.advance(quietMs);
+      world.frame("w1:p1", partialFrame([[1, 1, "$ make"]]));
+      await flush();
+      const start = world.clock.timers.now();
+      const heard = viewer.heard.length;
+      pushes.length = 0;
+      for (let ms = 0; ms <= 600; ms += 10) {
+        if (ms <= 250) {
+          world.texts.set("w1:p1", `${quietMs} drawn at ${ms}`);
+          world.frame("w1:p1", partialFrame([[4, 1, `${quietMs} ${ms}`]]));
+          await flush();
+        }
+        for (const event of viewer.heard.slice(heard + pushes.length)) if (event.type === "output") pushes.push([world.clock.timers.now() - start, event.text]);
+        world.clock.advance(10);
+        await flush();
+      }
+      expect(pushes).toEqual([
+        [0, `${quietMs} drawn at 0`],
+        [100, `${quietMs} drawn at 90`],
+        [200, `${quietMs} drawn at 190`],
+        [300, `${quietMs} drawn at 250`],
+      ]);
+    }
+  });
+
+  test("a read that caught a passing screen is made good, though the screen is back as it was when the read began", async () => {
+    const world = setup();
+    const viewer = world.viewer();
+    world.watcher.watch(viewer, "w1:p1");
+    await until(() => world.observations.length === 1);
+    world.frame("w1:p1", fullFrame(SCREEN));
+    await world.settle();
+    const letGo = world.holdReads();
+    world.frame("w1:p1", partialFrame([[3, 1, "done"]]));
+    await flush();
+    world.texts.set("w1:p1", "passing");
+    world.frame("w1:p1", partialFrame([[3, 1, "    "]]));
+    await flush();
+    letGo();
+    await flush();
+    world.texts.set("w1:p1", "make, building, done");
+    world.frame("w1:p1", partialFrame([[3, 1, "done"]]));
+    await world.settle();
+    expect(viewer.heard.at(-1)).toEqual({ type: "output", pane_id: "w1:p1", text: "make, building, done" });
   });
 
   test("a frame of another size resizes the emulator, so a change beyond the old edge is seen", async () => {

@@ -2,6 +2,17 @@
 
 What changed in each version of hermux, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html): a minor version adds something, a patch version fixes something.
 
+## [1.3.3] - 2026-12-29
+
+After updating, restart the server, so it can send the lighter live updates.
+
+### Fixed
+
+- An open agent uses far less data. The live screen is now sent compressed: a typical busy screen takes under a tenth of the data it did. Very large, colourful screens save less.
+- New output shows a little sooner. The first change after a quiet moment is sent at once, and further changes follow about ten times a second.
+- A phone that falls behind on a slow connection no longer has to be sent every screen it missed: where the server can tell, it sends only the newest one. On a connection too slow for the live screen, the page can still run behind.
+- Opening the app again no longer downloads files that haven't changed.
+
 ## [1.3.2] - 2026-12-29
 
 After updating, restart the server, so it can read each subagent's model.

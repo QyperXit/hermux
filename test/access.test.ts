@@ -261,12 +261,41 @@ describe.concurrent("static files", () => {
     expect(calls()).toEqual([]);
   });
 
-  test("a changed shell file gives the service worker a new version", async () => {
+  const copyOfWeb = () => {
     const root = mkdtempSync(join(tmpdir(), "web-shell-"));
+    for (const entry of readdirSync(WEB, { withFileTypes: true })) {
+      if (entry.isFile() || entry.name === "fonts") cpSync(join(WEB, entry.name), join(root, entry.name), { recursive: true });
+    }
+    return root;
+  };
+
+  test("an app file the browser already has is answered 304 without its body, and arrives in full once it has changed", async () => {
+    const root = copyOfWeb();
     try {
-      for (const entry of readdirSync(WEB, { withFileTypes: true })) {
-        if (entry.isFile() || entry.name === "fonts") cpSync(join(WEB, entry.name), join(root, entry.name), { recursive: true });
+      const app = createApp({ herdr: createHerdr("/nonexistent/herdr"), allowedLogin: ALLOWED_LOGIN, webRoot: root });
+      const get = (path: string, known?: string) => app(new Request(`http://127.0.0.1:8787${path}`, { headers: { "Tailscale-User-Login": ALLOWED_LOGIN, ...(known && { "if-none-match": known }) } }));
+      const paths = ["/", "/app.css", "/sw.js", "/icon-192.png"];
+      const tags = await Promise.all(paths.map(async (path) => (await get(path)).headers.get("etag") ?? ""));
+      for (const [index, path] of paths.entries()) {
+        for (const known of [tags[index], `"another", W/${tags[index]}`]) {
+          const response = await get(path, known);
+          expect([path, known, response.status, response.headers.get("etag"), response.headers.get("cache-control"), await response.text()]).toEqual([path, known, 304, tags[index], "no-cache", ""]);
+        }
       }
+      writeFileSync(join(root, "app.css"), "body { color: red; }\n");
+      const changed = await get("/app.css", tags[1]);
+      expect([changed.status, changed.headers.get("content-type"), await changed.text()]).toEqual([200, "text/css; charset=utf-8", "body { color: red; }\n"]);
+      const worker = await get("/sw.js", tags[2]);
+      expect([worker.status, stampOf(await worker.text()).files.includes("app.css")]).toEqual([200, true]);
+      expect((await get("/", tags[0])).status).toBe(304);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  test("a changed shell file gives the service worker a new version", async () => {
+    const root = copyOfWeb();
+    try {
       const app = createApp({ herdr: createHerdr("/nonexistent/herdr"), allowedLogin: ALLOWED_LOGIN, webRoot: root });
       const version = async () => {
         const response = await app(new Request("http://127.0.0.1:8787/sw.js", { headers: { "Tailscale-User-Login": ALLOWED_LOGIN } }));

@@ -31,9 +31,10 @@ type Watched = {
   toldStreaming: boolean;
   reading: boolean;
   changedDuringRead: boolean;
+  drawnDuringPace: boolean;
   wait: number;
   closed: boolean;
-  debounce?: unknown;
+  pace?: unknown;
   retry?: unknown;
   grace?: unknown;
 };
@@ -108,7 +109,7 @@ export function createWatcher({
   herdr,
   cols = OBSERVE_COLS,
   minRows = OBSERVE_ROWS,
-  debounceMs = 40,
+  paceMs = 100,
   graceMs = 5_000,
   retryMs = { first: 500, max: 10_000 },
   timers = { setTimeout, clearTimeout },
@@ -116,7 +117,7 @@ export function createWatcher({
   herdr: Pick<Herdr, "pane" | "observe" | "readStyled">;
   cols?: number;
   minRows?: number;
-  debounceMs?: number;
+  paceMs?: number;
   graceMs?: number;
   retryMs?: { first: number; max: number };
   timers?: Timers;
@@ -141,8 +142,9 @@ export function createWatcher({
   }
 
   function endStream(entry: Watched) {
-    timers.clearTimeout(entry.debounce);
-    entry.debounce = undefined;
+    timers.clearTimeout(entry.pace);
+    entry.pace = undefined;
+    entry.drawnDuringPace = false;
     entry.observation?.stop();
     entry.observation = null;
     entry.term?.dispose();
@@ -185,11 +187,11 @@ export function createWatcher({
     if (!isCurrent(entry, run)) return;
     if (frame.width !== term.cols || frame.height !== term.rows) term.resize(frame.width, frame.height);
     term.write(frame.bytes, () => {
-      if (!isCurrent(entry, run) || entry.debounce) return;
-      entry.debounce = timers.setTimeout(() => {
-        entry.debounce = undefined;
-        look(entry, run, term);
-      }, debounceMs);
+      if (!isCurrent(entry, run)) return;
+      // The read may take in this frame's screen, so the next look reads again even if the screen is back as it was.
+      if (entry.reading) forgetScreen(entry);
+      if (entry.pace) entry.drawnDuringPace = true;
+      else look(entry, run, term);
     });
   }
 
@@ -198,6 +200,12 @@ export function createWatcher({
     const screen = screenText(term);
     if (screen === entry.lastScreen) return;
     entry.lastScreen = screen;
+    entry.pace = timers.setTimeout(() => {
+      entry.pace = undefined;
+      if (!entry.drawnDuringPace) return;
+      entry.drawnDuringPace = false;
+      look(entry, run, term);
+    }, paceMs);
     read(entry);
   }
 
@@ -253,7 +261,7 @@ export function createWatcher({
       viewing.set(viewer, paneId);
       let entry = watched.get(paneId);
       if (!entry) {
-        entry = { paneId, viewers: new Set(), term: null, observation: null, generation: 0, lastScreen: null, lastPushedText: null, toldStreaming: false, reading: false, changedDuringRead: false, wait: retryMs.first, closed: false };
+        entry = { paneId, viewers: new Set(), term: null, observation: null, generation: 0, lastScreen: null, lastPushedText: null, toldStreaming: false, reading: false, changedDuringRead: false, drawnDuringPace: false, wait: retryMs.first, closed: false };
         watched.set(paneId, entry);
         open(entry);
       }

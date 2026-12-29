@@ -1,7 +1,9 @@
 import { afterAll, afterEach, describe, expect, jest, test } from "bun:test";
+import { constants, createGunzip } from "node:zlib";
 import { createApp } from "../server/app";
 import { LIFECYCLE, createLiveEvents, herdrSocketPath, type LiveEvent, type LiveEvents } from "../server/events";
 import { createHerdr } from "../server/herdr";
+import type { Viewer, Watcher } from "../server/watch";
 import { makeFakeHerdr } from "./fake-herdr";
 import { ALLOWED_LOGIN, auditCalls } from "./support/http";
 import { makeFakeEvents, until, type FakeEvents } from "./support/fake-events";
@@ -197,15 +199,15 @@ async function readUntil(reader: ReadableStreamDefaultReader<Uint8Array>, ok: (t
 }
 
 describe("GET /api/events, the page's stream", () => {
-  async function appWithEvents() {
+  async function appWithEvents(watcher?: Watcher) {
     const { events, hub, herdrFake } = setup();
     hub.start();
     await until(() => hub.isLive());
-    const app = createApp({ herdr: createHerdr(herdrFake.bin), allowedLogin: ALLOWED_LOGIN, webRoot: WEB, events: hub });
-    const request = (method = "GET", headers: Record<string, string> = {}, login: string | null = ALLOWED_LOGIN) => {
+    const app = createApp({ herdr: createHerdr(herdrFake.bin), allowedLogin: ALLOWED_LOGIN, webRoot: WEB, events: hub, watcher });
+    const request = (method = "GET", headers: Record<string, string> = {}, login: string | null = ALLOWED_LOGIN, path = "/api/events", body?: string) => {
       const all = new Headers(headers);
       if (login !== null) all.set("Tailscale-User-Login", login);
-      return app(new Request("http://127.0.0.1:8787/api/events", { method, headers: all }));
+      return app(new Request(`http://127.0.0.1:8787${path}`, { method, headers: all, body }));
     };
     return { events, hub, request };
   }
@@ -226,6 +228,105 @@ describe("GET /api/events, the page's stream", () => {
     text = await readUntil(reader, (so) => so.includes('{"live":true}'));
     expect(text).toBe('event: live\ndata: {"live":false}\n\nevent: live\ndata: {"live":true}\n\n');
     await reader.cancel();
+  });
+
+  afterEach(() => void jest.useRealTimers());
+
+  // A stream whose Terminal the test draws, as the page reads it; its signals come when the test's time passes.
+  async function watchedStream(headers: Record<string, string>) {
+    const viewers: Viewer[] = [];
+    const watcher: Watcher = { watch: (viewer) => void viewers.push(viewer), unwatch: () => {}, watched: () => [], viewed: () => false, stop: () => {} };
+    const { events, request } = await appWithEvents(watcher);
+    jest.useFakeTimers();
+    const response = await request("GET", headers);
+    const reader = response.body!.getReader();
+    const gunzip = response.headers.get("content-encoding") === "gzip" ? createGunzip({ flush: constants.Z_SYNC_FLUSH }) : null;
+    const decoder = new TextDecoder();
+    const page = { text: "", bytes: 0 };
+    const take = (bytes: Uint8Array) => void (page.text += decoder.decode(bytes, { stream: true }));
+    gunzip?.on("data", take);
+    async function readPage(ok: (text: string) => boolean) {
+      while (!ok(page.text)) {
+        const { value, done } = await Promise.race([reader.read(), Bun.sleep(2_000).then(() => ({ value: undefined, done: true }))]);
+        if (done || !value) throw new Error(`The stream ended or stalled; so far: ${JSON.stringify(page.text.slice(-300))}`);
+        page.bytes += value.length;
+        if (gunzip) await new Promise<void>((resolve) => gunzip.write(value, () => resolve()));
+        else take(value);
+      }
+    }
+    await readPage((text) => text.includes("event: live"));
+    const { id } = JSON.parse(/event: stream\ndata: (.*)\n/.exec(page.text)![1]);
+    await request("POST", { "content-type": "application/json" }, ALLOWED_LOGIN, "/api/terminals/w1%3Ap1/watch", JSON.stringify({ stream: id }));
+    return { response, events, page, reader, readPage, tell: viewers[0] };
+  }
+
+  const busyScreen = (step: number) => Array.from({ length: 60 }, (_, row) => `\x1b[0m\x1b[38;5;${row}mline ${(row + step) * 7919}\x1b[0m of ${((row + step) * 104729).toString(36)} output`).join("\r\n");
+
+  test("a page that accepts gzip gets a busy screen in a tenth of the bytes, each event readable before the next is sent", async () => {
+    const { response, page, readPage, reader, tell } = await watchedStream({ "accept-encoding": "gzip, deflate, br, zstd" });
+    expect([response.headers.get("content-encoding"), response.headers.get("content-type")]).toEqual(["gzip", "text/event-stream; charset=utf-8"]);
+    let plain = 0;
+    page.bytes = 0;
+    for (let step = 0; step < 50; step++) {
+      const frame = `event: output\ndata: ${JSON.stringify({ pane_id: "w1:p1", text: busyScreen(step) })}\n\n`;
+      plain += frame.length;
+      tell({ type: "output", pane_id: "w1:p1", text: busyScreen(step) });
+      await readPage((text) => text.endsWith(frame));
+    }
+    expect(page.bytes).toBeLessThan(plain / 10);
+    await reader.cancel();
+  });
+
+  const eventsIn = (text: string) => [...text.matchAll(/^event: (\w+)\ndata: (.*)$/gm)].map(([, type, data]) => ({ type, data: JSON.parse(data) }));
+
+  for (const accepted of ["gzip", "identity"]) {
+    test(`a page that stops reading and comes back gets the newest screen, not the backlog, and every other event (${accepted})`, async () => {
+      const { events, page, readPage, reader, tell } = await watchedStream({ "accept-encoding": accepted });
+      page.text = "";
+      for (let step = 0; step < 200; step++) {
+        tell({ type: "output", pane_id: "w1:p1", text: busyScreen(step) });
+        if (step === 50) events.push("pane.agent_status_changed", { agent: "atomic", agent_status: "blocked", pane_id: "w1:p2" });
+        if (step === 100) tell({ type: "watch", pane_id: "w1:p1", streaming: false });
+        if (step === 101) tell({ type: "watch", pane_id: "w1:p1", streaming: true });
+        if (step === 150) jest.advanceTimersByTime(5_000);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+      await readPage((text) => text.includes(JSON.stringify(busyScreen(199))) && text.includes("event: change"));
+      const heard = eventsIn(page.text);
+      expect(heard.filter(({ type, data }) => type === "output" && "text" in data).length).toBeLessThanOrEqual(3);
+      expect(heard.filter(({ type, data }) => type !== "output" || !("text" in data)).map(({ type, data }) => [type, data.streaming ?? data.changed?.[0].agent_status].join(" ")).sort()).toEqual([
+        "change blocked",
+        "heartbeat ",
+        "output ",
+        "watch false",
+        "watch true",
+      ]);
+      await reader.cancel();
+    });
+  }
+
+  test("a screen still waiting when its output stops being streamed is not sent after that: the page has read a newer one by then", async () => {
+    const { page, readPage, reader, tell } = await watchedStream({ "accept-encoding": "gzip" });
+    tell({ type: "output", pane_id: "w1:p1", text: "first" });
+    tell({ type: "output", pane_id: "w1:p1", text: "waiting" });
+    tell({ type: "watch", pane_id: "w1:p1", streaming: false });
+    await readPage((text) => text.includes("event: watch"));
+    page.text = "";
+    jest.advanceTimersByTime(5_000);
+    await readPage((text) => text.includes("event: heartbeat"));
+    expect(eventsIn(page.text)).toEqual([{ type: "heartbeat", data: {} }]);
+    await reader.cancel();
+  });
+
+  test("a client that doesn't accept gzip gets plain events", async () => {
+    const { request } = await appWithEvents();
+    for (const accepted of ["br, deflate", "gzip;q=0", "identity, gzip; q=0.0"]) {
+      const response = await request("GET", { "accept-encoding": accepted });
+      expect([accepted, response.headers.get("content-encoding")]).toEqual([accepted, null]);
+      const reader = response.body!.getReader();
+      await readUntil(reader, (so) => so.includes("event: live"));
+      await reader.cancel();
+    }
   });
 
   test("signals the page as it opens, before it says live, then every 5 s: Bun would close it after 10 s idle", async () => {
